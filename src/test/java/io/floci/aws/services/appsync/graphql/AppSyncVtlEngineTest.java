@@ -335,6 +335,20 @@ class AppSyncVtlEngineTest {
         }
 
         @Test
+        void c21b_aTransformedConditionCanBeParsedPrintedAndSerialized() {
+            String condition = "{\"expression\":\"attribute_not_exists(#id)\","
+                    + "\"expressionNames\":{\"#id\":\"id\"},\"expressionValues\":{}}";
+            String call = "$util.transform.toDynamoDBConditionExpression({\"id\": {\"attributeExists\": false}})";
+
+            assertEquals(condition, engine.evaluate(call, defaultCtx()).output());
+            assertEquals("{\"condition\":" + condition + "}", engine.evaluate(
+                    "#set($m = {})$util.qr($m.put(\"condition\", " + call + "))$util.toJson($m)", defaultCtx()).output());
+            assertEquals("attribute_not_exists(#id) 0 {#id=id, #key=other}", engine.evaluate(
+                    "#set($c = $util.parseJson(" + call + "))$util.qr($c.expressionNames.put(\"#key\", \"other\"))"
+                            + "$c.expression $c.expressionValues.size() $c.expressionNames", defaultCtx()).output());
+        }
+
+        @Test
         void c21_utilTransformAccessible() {
             AppSyncVtlResult result = engine.evaluate("#set($t = $util.transform)$util.typeOf($t)", defaultCtx());
             assertEquals("Object", result.output());

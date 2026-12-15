@@ -632,9 +632,10 @@ An `UpdateStack` that changes the API `Name` and one resolver's `Code` updates b
 AWS and on Floci: every id and ARN stays the same and no other resource is touched. Deleting the
 stack removes every resource.
 
-A `GraphQLSchema` with `DefinitionS3Location` and no inline `Definition`, and `CodeS3Location` on
-a `Resolver` or `FunctionConfiguration`, fail the resource with `ValidationError`. Give the schema
-inline in `Definition` and the code inline in `Code`.
+`DefinitionS3Location` on a `GraphQLSchema`, and `CodeS3Location`, `RequestMappingTemplateS3Location`
+and `ResponseMappingTemplateS3Location` on a `Resolver` or `FunctionConfiguration`, are read from
+Floci's S3 when the resource is created or updated. Each takes an `s3://bucket/key` location, and a
+missing object fails the resource. Text given inline wins over a location given beside it.
 
 `AWS::AppSync::Api`, `ApiCache`, `ChannelNamespace`, `DomainName`, `DomainNameApiAssociation`,
 `SourceApiAssociation` and `Type` are not provisioned. By default such a resource is stubbed: it

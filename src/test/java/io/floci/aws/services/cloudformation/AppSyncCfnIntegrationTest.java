@@ -57,6 +57,50 @@ class AppSyncCfnIntegrationTest {
     private static final String STACK = "appsync-cfn-it";
     private static final String REMOVAL_STACK = "appsync-cfn-removal-it";
     private static final String ROLLBACK_STACK = "appsync-cfn-rollback-it";
+    private static final String S3_STACK = "appsync-cfn-s3-it";
+    private static final String S3_BUCKET = "appsync-cfn-s3-it-assets";
+
+    private static final String S3_TEMPLATE = """
+        {
+          "Resources": {
+            "GraphQlApi": {
+              "Type": "AWS::AppSync::GraphQLApi",
+              "Properties": {"Name": "appsync-cfn-s3-it-api", "AuthenticationType": "API_KEY"}
+            },
+            "GraphQlSchema": {
+              "Type": "AWS::AppSync::GraphQLSchema",
+              "Properties": {
+                "ApiId": {"Fn::GetAtt": ["GraphQlApi", "ApiId"]},
+                "DefinitionS3Location": {"Fn::Sub": "s3://appsync-cfn-s3-it-assets/schema.graphql"}
+              }
+            },
+            "GraphQlDs": {
+              "Type": "AWS::AppSync::DataSource",
+              "DependsOn": "GraphQlSchema",
+              "Properties": {
+                "ApiId": {"Fn::GetAtt": ["GraphQlApi", "ApiId"]},
+                "Name": "local",
+                "Type": "NONE"
+              }
+            },
+            "GraphQlFn": {
+              "Type": "AWS::AppSync::FunctionConfiguration",
+              "Properties": {
+                "ApiId": {"Fn::GetAtt": ["GraphQlApi", "ApiId"]},
+                "Name": "echo",
+                "DataSourceName": {"Fn::GetAtt": ["GraphQlDs", "Name"]},
+                "FunctionVersion": "2018-05-29",
+                "RequestMappingTemplateS3Location": "s3://appsync-cfn-s3-it-assets/request.vtl",
+                "ResponseMappingTemplate": "$util.toJson($ctx.result)"
+              }
+            }
+          },
+          "Outputs": {
+            "ApiId": {"Value": {"Fn::GetAtt": ["GraphQlApi", "ApiId"]}},
+            "FunctionId": {"Value": {"Fn::GetAtt": ["GraphQlFn", "FunctionId"]}}
+          }
+        }
+        """;
 
     private static final String TEMPLATE = """
         {
@@ -252,7 +296,7 @@ class AppSyncCfnIntegrationTest {
 
     /**
      * Changes one member and drops another on every type, adds a data source, then fails on a
-     * resolver that names resolver code in S3, which the provisioner refuses. {@code %d} is the
+     * resolver that names resolver code in a bucket that does not exist. {@code %d} is the
      * API key's new expiry.
      */
     private static final String ROLLBACK_SECOND = """
@@ -415,6 +459,29 @@ class AppSyncCfnIntegrationTest {
         CfnStackWaits.awaitStackDeleted(STACK);
 
         appSync("/v1/apis/" + apiId).statusCode(404);
+    }
+
+    /** The CDK and Amplify upload the schema and the mapping templates as assets and name them by S3 location. */
+    @Test
+    void theSchemaAndMappingTemplatesAreReadFromS3() {
+        given().when().put("/" + S3_BUCKET).then().statusCode(200);
+        given().body("type Query { ping: String }").when().put("/" + S3_BUCKET + "/schema.graphql")
+            .then().statusCode(200);
+        given().body("{\"version\": \"2018-05-29\"}").when().put("/" + S3_BUCKET + "/request.vtl")
+            .then().statusCode(200);
+
+        cloudFormation("CreateStack", S3_STACK, S3_TEMPLATE, Map.of());
+        String created = describeStacks(S3_STACK, "CREATE_COMPLETE");
+        String apiId = outputValue(created, "ApiId");
+
+        appSync("/v1/apis/" + apiId + "/schemacreation").statusCode(200).body("status", equalTo("SUCCESS"));
+        appSync("/v1/apis/" + apiId + "/functions/" + outputValue(created, "FunctionId"))
+            .statusCode(200)
+            .body("functionConfiguration.requestMappingTemplate", equalTo("{\"version\": \"2018-05-29\"}"))
+            .body("functionConfiguration.responseMappingTemplate", equalTo("$util.toJson($ctx.result)"));
+
+        cloudFormation("DeleteStack", S3_STACK, null, Map.of());
+        CfnStackWaits.awaitStackDeleted(S3_STACK);
     }
 
     /**

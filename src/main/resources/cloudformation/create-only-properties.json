@@ -277,6 +277,10 @@
   "AWS::CodePipeline::Webhook": [
     "Name"
   ],
+  "AWS::Cognito::IdentityPool": [],
+  "AWS::Cognito::IdentityPoolRoleAttachment": [
+    "IdentityPoolId"
+  ],
   "AWS::Cognito::UserPool": [],
   "AWS::Cognito::UserPoolClient": [
     "GenerateSecret",

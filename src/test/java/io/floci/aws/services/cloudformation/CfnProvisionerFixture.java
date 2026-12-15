@@ -51,6 +51,7 @@ import io.floci.aws.services.cloudformation.provisioners.CloudWatchResourceMetri
 import io.floci.aws.services.cloudformation.provisioners.CodeDeployCfnProvisioner;
 import io.floci.aws.services.cloudformation.provisioners.CodeDeployDeploymentGroupCfnProvisioner;
 import io.floci.aws.services.cloudformation.provisioners.CognitoCfnProvisioner;
+import io.floci.aws.services.cloudformation.provisioners.CognitoIdentityPoolCfnProvisioner;
 import io.floci.aws.services.cloudformation.provisioners.CognitoIdentityProviderCfnProvisioner;
 import io.floci.aws.services.cloudformation.provisioners.CognitoResourceServerCfnProvisioner;
 import io.floci.aws.services.cloudformation.provisioners.CognitoUserPoolGroupCfnProvisioner;
@@ -148,6 +149,7 @@ import io.floci.aws.services.cloudwatch.metrics.OTelEnrichmentService;
 import io.floci.aws.services.cloudwatch.metrics.ResourceMetricsConfigurationService;
 import io.floci.aws.services.codedeploy.CodeDeployService;
 import io.floci.aws.services.cognito.CognitoService;
+import io.floci.aws.services.cognitoidentity.CognitoIdentityService;
 import io.floci.aws.services.configservice.AwsConfigService;
 import io.floci.aws.services.docdb.DocDbService;
 import io.floci.aws.services.dsql.DsqlService;
@@ -311,6 +313,7 @@ final class CfnProvisionerFixture {
         private TransferService transferService;
         // Services that back a provisioner without being a constructor argument of the
         // dispatcher. They exist only so inferredProvisioners() can wire their provisioner.
+        private CognitoIdentityService cognitoIdentityService;
         private FlowLogService flowLogService;
         private CloudWatchDashboardsService cloudWatchDashboardsService;
         private OTelEnrichmentService otelEnrichmentService;
@@ -441,6 +444,9 @@ final class CfnProvisionerFixture {
                 discovered.add(new CognitoUserPoolGroupCfnProvisioner(cognitoService));
                 discovered.add(new CognitoUserPoolUserCfnProvisioner(cognitoService));
                 discovered.add(new CognitoUserPoolUserToGroupAttachmentCfnProvisioner(cognitoService));
+            }
+            if (cognitoIdentityService != null) {
+                discovered.add(new CognitoIdentityPoolCfnProvisioner(cognitoIdentityService));
             }
             if (cloudFrontService != null) {
                 discovered.add(new CloudFrontCfnProvisioner(cloudFrontService));
@@ -783,6 +789,11 @@ final class CfnProvisionerFixture {
 
         public Builder pipes(PipesService v) {
             this.pipesService = v;
+            return this;
+        }
+
+        public Builder cognitoIdentity(CognitoIdentityService v) {
+            this.cognitoIdentityService = v;
             return this;
         }
 

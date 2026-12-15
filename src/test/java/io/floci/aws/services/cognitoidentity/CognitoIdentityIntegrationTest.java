@@ -254,6 +254,53 @@ class CognitoIdentityIntegrationTest {
     }
 
     @Test
+    @Order(9)
+    void setIdentityPoolRolesNeedsRolesAndAnEmptyMapClearsThem() {
+        String poolId = action("CreateIdentityPool")
+            .body("{\"IdentityPoolName\": \"cleared roles\", \"AllowUnauthenticatedIdentities\": false}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .extract().path("IdentityPoolId");
+        action("SetIdentityPoolRoles")
+            .body("""
+                {"IdentityPoolId": "%s", "Roles": {"authenticated": "arn:aws:iam::000000000000:role/authenticated"}}
+                """.formatted(poolId))
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200);
+
+        action("SetIdentityPoolRoles")
+            .body("{\"IdentityPoolId\": \"" + poolId + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(400)
+            .body("__type", equalTo("InvalidParameterException"));
+
+        action("SetIdentityPoolRoles")
+            .body("{\"IdentityPoolId\": \"" + poolId + "\", \"Roles\": {}}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200);
+
+        action("GetIdentityPoolRoles")
+            .body("{\"IdentityPoolId\": \"" + poolId + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .body("Roles.keySet()", emptyIterable())
+            .body("RoleMappings.keySet()", emptyIterable());
+
+        action("DeleteIdentityPool").body("{\"IdentityPoolId\": \"" + poolId + "\"}").when().post("/")
+            .then().statusCode(200);
+    }
+
+    @Test
     @Order(10)
     void tagRoundTrip() {
         action("TagResource")

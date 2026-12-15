@@ -198,10 +198,11 @@ public class CognitoIdentityService implements StoredResourceArns {
 
     // ──────────────────────────── Pool roles ────────────────────────────
 
+    /** An empty {@code roles} clears them: the member is required, with no minimum size. */
     public synchronized IdentityPool setIdentityPoolRoles(String identityPoolId, Map<String, String> roles,
                                                           JsonNode roleMappings, String region) {
         IdentityPool pool = describeIdentityPool(identityPoolId, region);
-        if (roles == null || roles.isEmpty()) {
+        if (roles == null) {
             throw new AwsException("InvalidParameterException", "Roles is required.", 400);
         }
         for (Map.Entry<String, String> entry : roles.entrySet()) {

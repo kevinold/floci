@@ -75,6 +75,8 @@ AWS::CodeDeploy::DeploymentGroup	CodeDeployDeploymentGroupCfnProvisioner
 AWS::CodePipeline::CustomActionType	CodePipelineCfnProvisioner
 AWS::CodePipeline::Pipeline	CodePipelineCfnProvisioner
 AWS::CodePipeline::Webhook	CodePipelineCfnProvisioner
+AWS::Cognito::IdentityPool	CognitoIdentityPoolCfnProvisioner
+AWS::Cognito::IdentityPoolRoleAttachment	CognitoIdentityPoolCfnProvisioner
 AWS::Cognito::UserPool	CognitoCfnProvisioner
 AWS::Cognito::UserPoolClient	CognitoCfnProvisioner
 AWS::Cognito::UserPoolDomain	CognitoCfnProvisioner

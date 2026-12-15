@@ -49,6 +49,8 @@ AWS::CodeBuild::Project	wholesale request builder: the whole property node goes 
 AWS::CodePipeline::CustomActionType	wholesale request builder: the whole property node goes to the service
 AWS::CodePipeline::Pipeline	wholesale request builder: the whole property node goes to the service
 AWS::CodePipeline::Webhook	wholesale request builder: the whole property node goes to the service
+AWS::Cognito::IdentityPool	the update replaces the whole pool, so a dropped property needs no clearing of its own
+AWS::Cognito::IdentityPoolRoleAttachment	the update replaces both maps, and a changed IdentityPoolId is another physical id
 AWS::Cognito::UserPool	wholesale request builder: the whole property node goes to the service
 AWS::Cognito::UserPoolClient	update not yet on the engine's changes (#6606)
 AWS::Cognito::UserPoolDomain	prior entity found by reusesPriorEntity; moves to the engine's decision with the create-only work

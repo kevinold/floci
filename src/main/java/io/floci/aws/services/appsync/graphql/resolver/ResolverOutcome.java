@@ -10,10 +10,15 @@ import java.util.List;
  * data source failure. {@code appendedErrors} is separate because {@code util.appendError} means
  * the opposite: report these <em>and</em> keep the data. The sidecar's callback response can only
  * say one or the other per field, so appended errors travel back to the caller instead and are
- * merged into the response envelope by {@link ResolverCallbackResource}.
+ * merged into the response envelope by {@link ResolverCallbackResource}. {@code subscriptionFilter} is
+ * what the resolver of a subscription field gave {@code extensions.setSubscriptionFilter}, or null.
  */
 public record ResolverOutcome(Object data, AppSyncResolverError error,
-                              List<AppSyncResolverError> appendedErrors) {
+                              List<AppSyncResolverError> appendedErrors, Object subscriptionFilter) {
+
+    public ResolverOutcome(Object data, AppSyncResolverError error, List<AppSyncResolverError> appendedErrors) {
+        this(data, error, appendedErrors, null);
+    }
 
     public ResolverOutcome {
         appendedErrors = appendedErrors == null ? List.of() : List.copyOf(appendedErrors);

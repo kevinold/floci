@@ -44,6 +44,7 @@ const RETURN_MARKER = Symbol.for('floci.appsync.earlyReturn');
 
 export const appendedErrors = [];
 export function resetAppendedErrors() { appendedErrors.length = 0; }
+export const subscription = { filter: null };
 
 class TemplateError extends Error {
   constructor(message, type, data, errorInfo) {
@@ -312,7 +313,7 @@ export const runtime = {
 
 export const extensions = {
   evictFromApiCache() { return {}; },
-  setSubscriptionFilter() { return {}; },
+  setSubscriptionFilter(filter) { subscription.filter = filter ?? null; return {}; },
   setSubscriptionInvalidationFilter() { return {}; },
   invalidateSubscriptions() { return {}; }
 };
@@ -938,6 +939,7 @@ async function evaluate(body) {
   }
 
   utilsModule.resetAppendedErrors();
+  utilsModule.subscription.filter = null;
   const ctx = { ...context };
   ctx.stash = ctx.stash ?? {};
   // AppSync exposes both spellings, on the same object: a resolver that writes ctx.args sees it
@@ -968,7 +970,8 @@ async function evaluate(body) {
       result: result === undefined ? null : result,
       stash: ctx.stash,
       earlyReturn: false,
-      errors: [...utilsModule.appendedErrors]
+      errors: [...utilsModule.appendedErrors],
+      subscriptionFilter: utilsModule.subscription.filter
     };
   } catch (error) {
     if (error && error[RETURN_MARKER]) {
@@ -977,7 +980,8 @@ async function evaluate(body) {
         result: error.value,
         stash: ctx.stash,
         earlyReturn: true,
-        errors: [...utilsModule.appendedErrors]
+        errors: [...utilsModule.appendedErrors],
+        subscriptionFilter: utilsModule.subscription.filter
       };
     }
     return { ok: false, error: describeError(error), stash: ctx.stash,

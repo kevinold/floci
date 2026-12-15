@@ -97,21 +97,26 @@ public class ResolverCallbackResource {
     private Map<String, Object> answer(ResolverCallbackSessions.Session session, JsonNode node) {
         String id = JsonNodes.asText(node.path("id"));
         ResolverInvocation invocation = invocationFrom(session, node);
+        ResolverOutcome outcome = session.interceptor().answer(invocation, () -> resolve(invocation));
+        session.appendErrors(outcome.appendedErrors());
+        return outcome.failed() ? error(id, outcome.error()) : success(id, outcome.data());
+    }
+
+    private ResolverOutcome resolve(ResolverInvocation invocation) {
         Resolver resolver;
         try {
             resolver = executor.findResolver(invocation.apiId(), invocation.typeName(), invocation.fieldName());
         } catch (AwsException e) {
-            return error(id, new AppSyncResolverError(e.getMessage(), e.getErrorCode(), null, null, null));
+            return new ResolverOutcome(null,
+                    new AppSyncResolverError(e.getMessage(), e.getErrorCode(), null, null, null), List.of());
         }
         if (resolver == null) {
             // The coordinate had a resolver when the operation was planned and does not now, which a
             // deploy mid-operation can do. Falling back to the source property is what a GraphQL
             // server does for a field with no resolver, so the field reads as it would have.
-            return success(id, sourceProperty(invocation));
+            return new ResolverOutcome(sourceProperty(invocation), null, List.of());
         }
-        ResolverOutcome outcome = executor.execute(resolver, invocation);
-        session.appendErrors(outcome.appendedErrors());
-        return outcome.failed() ? error(id, outcome.error()) : success(id, outcome.data());
+        return executor.execute(resolver, invocation);
     }
 
     private ResolverInvocation invocationFrom(ResolverCallbackSessions.Session session, JsonNode node) {

@@ -37,7 +37,8 @@ import static io.floci.aws.core.common.auth.SigV4RequestValidator.LEGACY_SECRET_
  *
  * <p>Scoped narrowly to this one endpoint: header-signed only (AppSync's SDKs never presign this
  * call), signing service {@code "appsync"} (not {@code execute-api}), and a fixed canonical path of
- * {@code /v1/apis/{apiId}/graphql} with no query string, since that is the endpoint's entire shape.
+ * {@code /v1/apis/{apiId}/graphql} with no query string, since that is the endpoint's entire shape,
+ * or {@code /connect} after it for a realtime connection.
  * Modeled on {@code ExecuteApiSigV4Authorizer} and {@code SigV4Validator}, which cannot be reused
  * directly: both hardcode a different signing service name.
  *
@@ -172,7 +173,8 @@ public class IamAuthValidator {
                     SigV4RequestValidator.sanitizeForLog(accessKeyId));
             throw AppSyncAuth.unrecognizedClient();
         }
-        String canonicalRequest = "POST\n/v1/apis/" + apiId + "/graphql\n\n" + canonicalHeaders(names, headers)
+        String canonicalRequest = "POST\n/v1/apis/" + apiId + "/graphql" + info.signedPathSuffix() + "\n\n"
+                + canonicalHeaders(names, headers)
                 + "\n" + names + "\n" + Digests.sha256Hex(info.rawBody().getBytes(StandardCharsets.UTF_8));
         String stringToSign = ALGORITHM + "\n" + amzDate + "\n" + String.join("/", scope[1], scope[2], scope[3], scope[4])
                 + "\n" + Digests.sha256Hex(canonicalRequest.getBytes(StandardCharsets.UTF_8));

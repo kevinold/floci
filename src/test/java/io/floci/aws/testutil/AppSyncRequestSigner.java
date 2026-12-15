@@ -38,11 +38,18 @@ public final class AppSyncRequestSigner {
     public static Map<String, String> signedHeaders(String apiId, String host, String body,
                                                      String accessKeyId, String secretKey,
                                                      String region, Instant signedAt) throws Exception {
+        return signedHeaders(apiId, host, body, accessKeyId, secretKey, region, signedAt, "");
+    }
+
+    /** As above for a path that goes on after the endpoint's, as {@code /connect} of a realtime connection does. */
+    public static Map<String, String> signedHeaders(String apiId, String host, String body,
+                                                     String accessKeyId, String secretKey, String region,
+                                                     Instant signedAt, String pathSuffix) throws Exception {
         String amzDate = AMZ_DATE.format(signedAt);
         String scopeDate = SCOPE_DATE.format(signedAt);
         String credentialScope = scopeDate + "/" + region + "/" + SIGNING_SERVICE + "/aws4_request";
         String signedHeaderNames = "host;x-amz-date";
-        String canonicalUri = "/v1/apis/" + apiId + "/graphql";
+        String canonicalUri = "/v1/apis/" + apiId + "/graphql" + pathSuffix;
 
         String canonicalRequest = "POST\n"
                 + canonicalUri + "\n"

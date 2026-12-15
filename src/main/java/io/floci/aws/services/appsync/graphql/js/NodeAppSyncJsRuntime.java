@@ -353,7 +353,8 @@ public class NodeAppSyncJsRuntime implements AppSyncJsRuntime, ContainerTeardown
                 Map.class);
         if (JsonNodes.asBoolean(response.path("ok"), false)) {
             return new JsEvaluation(unwrap(response.get("result")), stash,
-                    JsonNodes.asBoolean(response.path("earlyReturn"), false), appended, null, false);
+                    JsonNodes.asBoolean(response.path("earlyReturn"), false), appended, null, false,
+                    unwrap(response.get("subscriptionFilter")));
         }
         return new JsEvaluation(null, stash, false, appended, toError(response.path("error")),
                 JsonNodes.asBoolean(response.path("missingHandler"), false));

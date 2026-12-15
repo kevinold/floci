@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /**
  * The in-flight {@code /v1/execute} calls the GraphQL sidecar may call back into.
@@ -26,6 +27,12 @@ public class ResolverCallbackSessions {
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 
+    /** Sees each field callback of an operation, and may answer it in the resolver's place. */
+    @FunctionalInterface
+    public interface FieldInterceptor {
+        ResolverOutcome answer(ResolverInvocation invocation, Supplier<ResolverOutcome> resolver);
+    }
+
     /**
      * One operation's callback state: who it runs as, and the errors its resolvers appended.
      *
@@ -40,10 +47,11 @@ public class ResolverCallbackSessions {
         private final String authType;
         private final String accountId;
         private final String region;
+        private final FieldInterceptor interceptor;
         private final List<AppSyncResolverError> appendedErrors = new CopyOnWriteArrayList<>();
 
         private Session(Map<String, Session> owner, String token, String apiId, Object identity, String authType,
-                        String accountId, String region) {
+                        String accountId, String region, FieldInterceptor interceptor) {
             this.owner = owner;
             this.token = token;
             this.apiId = apiId;
@@ -51,6 +59,7 @@ public class ResolverCallbackSessions {
             this.authType = authType;
             this.accountId = accountId;
             this.region = region;
+            this.interceptor = interceptor;
         }
 
         public String token() {
@@ -77,6 +86,10 @@ public class ResolverCallbackSessions {
             return region;
         }
 
+        public FieldInterceptor interceptor() {
+            return interceptor;
+        }
+
         /** Errors from {@code util.appendError}, which are reported beside the data rather than instead of it. */
         public void appendErrors(List<AppSyncResolverError> errors) {
             if (errors != null && !errors.isEmpty()) {
@@ -95,10 +108,15 @@ public class ResolverCallbackSessions {
     }
 
     public Session open(String apiId, Object identity, String authType, String accountId, String region) {
+        return open(apiId, identity, authType, accountId, region, (invocation, resolver) -> resolver.get());
+    }
+
+    public Session open(String apiId, Object identity, String authType, String accountId, String region,
+                        FieldInterceptor interceptor) {
         byte[] bytes = new byte[TOKEN_BYTES];
         random.nextBytes(bytes);
         String token = Base64Url.encode(bytes);
-        Session session = new Session(sessions, token, apiId, identity, authType, accountId, region);
+        Session session = new Session(sessions, token, apiId, identity, authType, accountId, region, interceptor);
         sessions.put(token, session);
         return session;
     }

@@ -445,6 +445,17 @@ class AppSyncVtlEngineTest {
         }
 
         @Test
+        void aSubscriptionFilterIsKeptAndRendersNothing() {
+            AppSyncVtlContext ctx = defaultCtx();
+            AppSyncVtlResult result = engine.evaluate("""
+                    $extensions.setSubscriptionFilter($util.transform.toSubscriptionFilter({"a": {"eq": "x"}}))null""", ctx);
+            assertEquals("null", result.output());
+            assertEquals(Map.of("filterGroup", List.of(Map.of("filters",
+                    List.of(Map.of("fieldName", "a", "operator", "eq", "value", "x"))))),
+                    ctx.getExtensions().subscriptionFilter());
+        }
+
+        @Test
         void e4_multipleAppendError() {
             AppSyncVtlResult result = engine.evaluate(
                     "$util.appendError(\"e1\")$util.appendError(\"e2\")", defaultCtx());

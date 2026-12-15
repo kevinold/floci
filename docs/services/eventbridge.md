@@ -299,8 +299,8 @@ matching the other service-role integrations.
 
 Only mutations are delivered. Private APIs and cross-account or cross-partition targets
 are refused. The target ARN selects the API's region; an API with the same ID in another
-region is not used. AppSync must be enabled. This target does not add realtime subscription
-support to Floci's AppSync endpoint.
+region is not used. AppSync must be enabled. A delivered mutation reaches the API's
+[realtime subscriptions](appsync.md#realtime-subscriptions) like any other.
 
 Pre-execution validation and authorization failures use the target's dead-letter handling;
 retryable transport failures use its retry policy. Floci treats a returned GraphQL execution

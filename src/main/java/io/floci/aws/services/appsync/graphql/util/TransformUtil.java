@@ -1,5 +1,6 @@
 package io.floci.aws.services.appsync.graphql.util;
 
+import io.floci.aws.services.appsync.graphql.realtime.SubscriptionFilter;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Collections;
@@ -38,25 +39,17 @@ public class TransformUtil {
         return parseInput(input);
     }
 
+    /** The enhanced subscription filter for a GraphQL filter input, or null when {@code input} is no filter object. */
     public Map<String, Object> toSubscriptionFilter(Object input) {
-        return parseInput(input);
+        return toSubscriptionFilter(input, null, null);
     }
 
-    public Map<String, Object> toSubscriptionFilter(Object input, List<String> filterKeys) {
-        Map<String, Object> result = new HashMap<>(toSubscriptionFilter(input));
-        if (filterKeys != null && !filterKeys.isEmpty()) {
-            result.put("filterKeys", filterKeys);
-        }
-        return result;
+    public Map<String, Object> toSubscriptionFilter(Object input, List<?> ignoredFields) {
+        return toSubscriptionFilter(input, ignoredFields, null);
     }
 
-    public Map<String, Object> toSubscriptionFilter(Object input, List<String> filterKeys,
-                                                     Map<String, String> headerOverrides) {
-        Map<String, Object> result = new HashMap<>(toSubscriptionFilter(input, filterKeys));
-        if (headerOverrides != null && !headerOverrides.isEmpty()) {
-            result.put("headerOverrides", headerOverrides);
-        }
-        return result;
+    public Map<String, Object> toSubscriptionFilter(Object input, List<?> ignoredFields, Map<?, ?> rules) {
+        return SubscriptionFilter.of(input, ignoredFields, rules);
     }
 
     @SuppressWarnings("unchecked")

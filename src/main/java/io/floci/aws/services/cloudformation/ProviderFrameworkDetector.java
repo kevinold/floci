@@ -19,12 +19,14 @@ public class ProviderFrameworkDetector {
     private static final Logger LOG = Logger.getLogger(ProviderFrameworkDetector.class);
 
     /**
-     * Environment variables the CDK Provider framework sets on {@code framework.onEvent} only when an
-     * {@code isComplete} handler is configured — i.e. when the two-phase async waiter is in play. Their
-     * presence distinguishes a Provider-framework onEvent (which PUTs asynchronously via the waiter)
-     * from an onEvent-only provider or a plain single-Lambda handler (which PUT synchronously).
+     * The environment variable the CDK Provider framework sets on {@code framework.onEvent} only when
+     * an {@code isComplete} handler is configured, i.e. when the two-phase async waiter is in play. It
+     * is what the handler starts the waiter with, so its presence distinguishes an onEvent that PUTs
+     * asynchronously via the waiter from an onEvent-only provider or a plain single-Lambda handler,
+     * which PUT synchronously. {@code USER_IS_COMPLETE_FUNCTION_ARN} is not asked for: a provider that
+     * bundles its own code into the framework handlers, as Amplify's DynamoDB table manager does, calls
+     * no user function and leaves it out.
      */
-    private static final String CR_USER_IS_COMPLETE_ENV = "USER_IS_COMPLETE_FUNCTION_ARN";
     private static final String CR_WAITER_STATE_MACHINE_ENV = "WAITER_STATE_MACHINE_ARN";
 
     /**
@@ -66,23 +68,17 @@ public class ProviderFrameworkDetector {
 
     /**
      * True when the ServiceToken resolves to a CDK Provider-framework {@code framework.onEvent} Lambda,
-     * i.e. one whose environment carries both {@code USER_IS_COMPLETE_FUNCTION_ARN} and
-     * {@code WAITER_STATE_MACHINE_ARN}. The framework sets these only when a two-phase async waiter is
-     * configured, so their presence means the ResponseURL callback will arrive asynchronously via the
-     * waiter rather than synchronously during the invoke. Best-effort: an unresolvable function (or one
-     * with no environment) is treated as a synchronous handler.
+     * i.e. one whose environment carries {@code WAITER_STATE_MACHINE_ARN}. The framework sets it only
+     * when a two-phase async waiter is configured, so its presence means the ResponseURL callback will
+     * arrive asynchronously via the waiter rather than synchronously during the invoke. Best-effort: an
+     * unresolvable function (or one with no environment) is treated as a synchronous handler.
      */
     boolean isProviderFrameworkOnEvent(String serviceToken, String region) {
         try {
             LambdaFunction fn = lambdaService.getFunction(region, serviceToken);
             Map<String, String> env = fn != null ? fn.getEnvironment() : null;
-            if (env == null) {
-                return false;
-            }
-            String isComplete = env.get(CR_USER_IS_COMPLETE_ENV);
-            String waiter = env.get(CR_WAITER_STATE_MACHINE_ENV);
-            return isComplete != null && !isComplete.isBlank()
-                    && waiter != null && !waiter.isBlank();
+            String waiter = env != null ? env.get(CR_WAITER_STATE_MACHINE_ENV) : null;
+            return waiter != null && !waiter.isBlank();
         } catch (RuntimeException e) {
             LOG.debugv("Could not read environment for custom-resource handler {0}: {1}",
                     serviceToken, e.getMessage());

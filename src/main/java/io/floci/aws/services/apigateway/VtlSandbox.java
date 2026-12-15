@@ -94,7 +94,12 @@ public final class VtlSandbox {
      * {@code init()}, so calling this beforehand would have nothing to remove/replace).
      */
     public static void installSandboxedForeach(VelocityEngine engine) {
+        installSandboxedForeach(engine, SandboxedForeach.class);
+    }
+
+    /** The same, with a service's own extension of {@link SandboxedForeach}. */
+    public static void installSandboxedForeach(VelocityEngine engine, Class<? extends SandboxedForeach> directive) {
         engine.removeDirective("foreach");
-        engine.loadDirective(SandboxedForeach.class.getName());
+        engine.loadDirective(directive.getName());
     }
 }

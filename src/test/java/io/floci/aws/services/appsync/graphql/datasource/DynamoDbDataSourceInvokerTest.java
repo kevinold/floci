@@ -96,6 +96,23 @@ class DynamoDbDataSourceInvokerTest {
     }
 
     @Test
+    void expressionValuesReachDynamoDbInItsOwnForm() throws Exception {
+        answers("{\"Items\": [], \"ScannedCount\": 0}");
+
+        // $util.transform writes a number unquoted and a null as {"NULL": null}. DynamoDB takes neither.
+        invoker.invoke(dataSource(), request("""
+                {"operation": "Scan", "filter": {"expression": "#a = :n OR #a = :z OR #a = :l OR #a = :s",
+                  "expressionNames": {"#a": "a"}, "expressionValues": {":n": {"N": 1.5}, ":z": {"NULL": null},
+                    ":l": {"L": [{"N": 2}, {"M": {"deep": {"N": 3}}}]}, ":s": {"S": "x"}}}}
+                """), "eu-west-1");
+
+        assertEquals(mapper.readTree("""
+                {":n": {"N": "1.5"}, ":z": {"NULL": true}, ":l": {"L": [{"N": "2"}, {"M": {"deep": {"N": "3"}}}]},
+                 ":s": {"S": "x"}}
+                """), captureRequest("Scan").path("ExpressionAttributeValues"));
+    }
+
+    @Test
     void putItemMergesKeyAndAttributeValuesAndAnswersTheWrittenItem() throws Exception {
         answers("{}");
 

@@ -335,17 +335,18 @@ class AppSyncVtlEngineTest {
         }
 
         @Test
-        void c21b_aTransformedConditionCanBeParsedPrintedAndSerialized() {
-            String condition = "{\"expression\":\"attribute_not_exists(#id)\","
-                    + "\"expressionNames\":{\"#id\":\"id\"},\"expressionValues\":{}}";
-            String call = "$util.transform.toDynamoDBConditionExpression({\"id\": {\"attributeExists\": false}})";
+        void c21b_aTransformedConditionIsJsonText() {
+            String set = "#set($c = $util.transform.toDynamoDBConditionExpression({\"a\": {\"eq\": \"x\"}}))";
+            String text = "{\"expression\":\"(#a = :a_eq)\",\"expressionNames\":{\"#a\":\"a\"},"
+                    + "\"expressionValues\":{\":a_eq\":{\"S\":\"x\"}}}";
 
-            assertEquals(condition, engine.evaluate(call, defaultCtx()).output());
-            assertEquals("{\"condition\":" + condition + "}", engine.evaluate(
-                    "#set($m = {})$util.qr($m.put(\"condition\", " + call + "))$util.toJson($m)", defaultCtx()).output());
-            assertEquals("attribute_not_exists(#id) 0 {#id=id, #key=other}", engine.evaluate(
-                    "#set($c = $util.parseJson(" + call + "))$util.qr($c.expressionNames.put(\"#key\", \"other\"))"
-                            + "$c.expression $c.expressionValues.size() $c.expressionNames", defaultCtx()).output());
+            assertEquals(text, engine.evaluate(set + "$c", defaultCtx()).output());
+            assertEquals("\"" + text.replace("\"", "\\\"") + "\"",
+                    engine.evaluate(set + "$util.toJson($c)", defaultCtx()).output());
+            assertEquals("(#a = :a_eq)", engine.evaluate(
+                    set + "#set($p = $util.parseJson($c))$p.expression", defaultCtx()).output());
+            assertEquals("null", engine.evaluate("#set($c = $util.transform.toDynamoDBConditionExpression("
+                    + "{\"a\": {\"nope\": \"x\"}}))$util.toJson($c)", defaultCtx()).output());
         }
 
         @Test

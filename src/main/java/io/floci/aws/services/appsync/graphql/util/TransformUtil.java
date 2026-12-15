@@ -1,5 +1,6 @@
 package io.floci.aws.services.appsync.graphql.util;
 
+import org.jboss.logging.Logger;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
@@ -12,6 +13,8 @@ import java.util.stream.Collectors;
 
 public class TransformUtil {
 
+    private static final Logger LOG = Logger.getLogger(TransformUtil.class);
+
     private final ObjectMapper objectMapper;
 
     public TransformUtil(ObjectMapper objectMapper) {
@@ -19,22 +22,23 @@ public class TransformUtil {
     }
 
     /**
-     * The DynamoDB filter expression for a GraphQL filter such as {@code {"title": {"contains": "x"}}}:
-     * {@code expression}, {@code expressionNames} and {@code expressionValues}, as a resolver's request
-     * takes them.
+     * The DynamoDB filter expression for a GraphQL filter such as {@code {"title": {"contains": "x"}}}, as the JSON
+     * text AppSync gives: {@code expression}, {@code expressionNames} and {@code expressionValues}. Null, also as on
+     * AppSync, for anything that is not such a filter.
      */
-    public Map<String, Object> toDynamoDBFilterExpression(Object input) {
-        return toDynamoDbExpression(input);
+    public String toDynamoDBFilterExpression(Object filter) {
+        try {
+            return new DynamoDbExpression().convert(filter);
+        } catch (InvalidFilterException e) {
+            LOG.warnv("$util.transform returned null, as AppSync does, for a filter it cannot convert: {0}",
+                    e.getMessage());
+            return null;
+        }
     }
 
     /** The same conversion for a write's condition. AppSync does not document it; Amplify's templates call it. */
-    public Map<String, Object> toDynamoDBConditionExpression(Object input) {
-        return toDynamoDbExpression(input);
-    }
-
-    private Map<String, Object> toDynamoDbExpression(Object input) {
-        Map<String, Object> source = parseInput(input);
-        return source.isEmpty() ? Collections.emptyMap() : new DynamoDbExpression().convert(source);
+    public String toDynamoDBConditionExpression(Object filter) {
+        return toDynamoDBFilterExpression(filter);
     }
 
     public Map<String, Object> toElasticsearchQueryDSL(Object input) {
@@ -80,112 +84,80 @@ public class TransformUtil {
         return Collections.emptyMap();
     }
 
-    private static VtlErrorSignal invalidFilter(String message) {
-        return new VtlErrorSignal(message, "MappingTemplate", null, null);
-    }
-
-    /**
-     * Templates print the result into a JSON request, hand it to {@code $util.toJson} and, as Amplify
-     * does, to {@code $util.parseJson}, so it is a map that prints as JSON.
-     */
-    private final class JsonMap extends LinkedHashMap<String, Object> {
-        @Override
-        public String toString() {
-            return objectMapper.writeValueAsString(this);
-        }
-    }
-
-    /** A condition, and whether it is an AND or OR of several, which needs parentheses inside another. */
-    private record Clause(String text, boolean compound) {
-        static Clause join(List<Clause> clauses, String operator) {
-            List<Clause> present = clauses.stream().filter(clause -> !clause.text.isEmpty()).toList();
-            if (present.size() == 1) {
-                return present.getFirst();
-            }
-            // DynamoDB refuses redundant parentheses, so only a compound condition gets them.
-            return new Clause(present.stream()
-                    .map(clause -> clause.compound ? "(" + clause.text + ")" : clause.text)
-                    .collect(Collectors.joining(" " + operator + " ")), !present.isEmpty());
+    private static final class InvalidFilterException extends RuntimeException {
+        private InvalidFilterException(String message) {
+            super(message);
         }
     }
 
     private final class DynamoDbExpression {
         private final DynamoDbUtil dynamoDb = new DynamoDbUtil(objectMapper);
-        private final Map<String, Object> names = new LinkedHashMap<>();
-        private final Map<String, Object> values = new LinkedHashMap<>();
+        // AppSync writes the placeholders in the order of a hash map that starts with four buckets.
+        private final Map<String, Object> names = new HashMap<>(4);
+        private final Map<String, Object> values = new HashMap<>(4);
 
-        Map<String, Object> convert(Map<String, Object> filter) {
-            Map<String, Object> result = new JsonMap();
-            result.put("expression", group(filter, "").text());
+        String convert(Object filter) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("expression", group(filter, ""));
             result.put("expressionNames", names);
             result.put("expressionValues", values);
-            return result;
+            return objectMapper.writeValueAsString(result);
         }
 
         /** Every entry of a filter holds at once; {@code prefix} keeps the value names of nested filters apart. */
-        private Clause group(Object filter, String prefix) {
-            if (!(filter instanceof Map<?, ?> entries)) {
-                throw invalidFilter("A filter must be an object, got: " + filter);
-            }
-            List<Clause> clauses = new ArrayList<>();
-            entries.forEach((key, value) -> {
+        private String group(Object filter, String prefix) {
+            List<String> clauses = new ArrayList<>();
+            object(filter, "A filter").forEach((key, value) -> {
                 String name = String.valueOf(key);
-                if (value != null) {
-                    switch (name) {
-                        case "and" -> clauses.add(list(value, prefix + "and_", "AND"));
-                        case "or" -> clauses.add(list(value, prefix + "or_", "OR"));
-                        case "not" -> {
-                            Clause negated = group(value, prefix + "not_");
-                            clauses.add(negated.text().isEmpty() ? negated
-                                    : new Clause("NOT (" + negated.text() + ")", false));
-                        }
-                        default -> clauses.add(field(name, value, prefix));
-                    }
-                }
+                clauses.add(switch (name) {
+                    case "and" -> list(value, prefix + "and_", " AND ");
+                    case "or" -> list(value, prefix + "or_", " OR ");
+                    case "not" -> not(group(value, prefix + "not_"));
+                    default -> field(name, value, prefix);
+                });
             });
-            return Clause.join(clauses, "AND");
+            return join(clauses, " AND ");
         }
 
-        private Clause list(Object filters, String prefix, String operator) {
-            List<?> entries = filters instanceof List<?> list ? list : List.of(filters);
-            List<Clause> clauses = new ArrayList<>();
+        // AppSync puts no parentheses around the group, so of several fields in it only the first is negated.
+        private String not(String group) {
+            return group.isEmpty() ? "" : "(NOT " + group + ")";
+        }
+
+        private String list(Object filters, String prefix, String operator) {
+            if (!(filters instanceof List<?> entries)) {
+                throw new InvalidFilterException("and and or take a list, got: " + filters);
+            }
+            List<String> clauses = new ArrayList<>();
             for (int i = 0; i < entries.size(); i++) {
                 clauses.add(group(entries.get(i), prefix + i + "_"));
             }
-            return Clause.join(clauses, operator);
+            return joinInParentheses(clauses, operator);
         }
 
-        private Clause field(String field, Object conditions, String prefix) {
-            if (!(conditions instanceof Map<?, ?> operators)) {
-                throw invalidFilter("The filter on " + field + " must be an object of operators, got: " + conditions);
-            }
-            String name = "#" + field;
-            String value = ":" + prefix + field + "_";
-            List<Clause> clauses = new ArrayList<>();
-            operators.forEach((operator, operand) -> clauses.add(new Clause(
-                    "size".equals(operator) && operand instanceof Map<?, ?> sizes
-                            ? size(field, name, sizes, value + "size_")
-                            : condition(field, name, String.valueOf(operator), operand, value), false)));
-            if (!clauses.isEmpty()) {
-                names.put(name, field);
-            }
-            return Clause.join(clauses, "AND");
+        private String field(String field, Object conditions, String prefix) {
+            names.put("#" + field, field);
+            List<String> clauses = new ArrayList<>();
+            object(conditions, "The filter on " + field).forEach((key, operand) -> {
+                String value = ":" + prefix + field + "_";
+                if ("size".equals(key)) {
+                    object(operand, "The size filter on " + field).forEach((sizeKey, size) -> clauses.add(
+                            size("size(#" + field + ")", String.valueOf(sizeKey), size, value + "size_")));
+                } else {
+                    clauses.add(condition("#" + field, String.valueOf(key), operand, value));
+                }
+            });
+            return joinInParentheses(clauses.stream().map(clause -> "(" + clause + ")").toList(), " AND ");
         }
 
-        private String size(String field, String name, Map<?, ?> sizes, String value) {
-            if (sizes.size() != 1) {
-                throw invalidFilter("The size filter on " + field + " must have one operator");
-            }
-            Map.Entry<?, ?> size = sizes.entrySet().iterator().next();
-            String operator = String.valueOf(size.getKey());
+        private String size(String target, String operator, Object operand, String value) {
             return switch (operator) {
-                case "eq", "ne", "lt", "le", "gt", "ge", "between" ->
-                        condition(field, "size(" + name + ")", operator, size.getValue(), value);
-                default -> throw invalidFilter("Unsupported size operator " + operator + " on " + field);
+                case "eq", "ne", "lt", "le", "gt", "ge", "between" -> condition(target, operator, operand, value);
+                default -> throw new InvalidFilterException("unsupported size operator " + operator);
             };
         }
 
-        private String condition(String field, String target, String operator, Object operand, String value) {
+        private String condition(String target, String operator, Object operand, String value) {
             return switch (operator) {
                 case "eq" -> target + " = " + bind(value + operator, operand);
                 case "ne" -> target + " <> " + bind(value + operator, operand);
@@ -195,26 +167,83 @@ public class TransformUtil {
                 case "ge" -> target + " >= " + bind(value + operator, operand);
                 case "between" -> {
                     if (!(operand instanceof List<?> bounds) || bounds.size() != 2) {
-                        throw invalidFilter("The between filter on " + field + " must have two values");
+                        throw new InvalidFilterException("between takes two values, got: " + operand);
                     }
-                    yield target + " BETWEEN " + bind(value + "between_1", bounds.getFirst())
-                            + " AND " + bind(value + "between_2", bounds.getLast());
+                    yield target + " BETWEEN " + bind(value + "between_start", bounds.getFirst())
+                            + " AND " + bind(value + "between_end", bounds.getLast());
                 }
-                case "contains" -> "contains(" + target + ", " + bind(value + operator, operand) + ")";
-                case "notContains" -> "NOT contains(" + target + ", " + bind(value + operator, operand) + ")";
-                case "beginsWith" -> "begins_with(" + target + ", " + bind(value + operator, operand) + ")";
-                // The list is one value, so an empty one matches nothing instead of failing the request.
-                case "in" -> "contains(" + bind(value + operator, operand) + ", " + target + ")";
+                case "contains" -> "contains(" + target + "," + bind(value + operator, operand) + ")";
+                case "notContains" -> "NOT contains(" + target + "," + bind(value + operator, operand) + ")";
+                case "beginsWith" -> "begins_with(" + target + "," + bind(value + operator, operand) + ")";
+                case "in" -> in(target, operand, value + operator);
                 case "attributeExists" -> (Boolean.parseBoolean(String.valueOf(operand))
                         ? "attribute_exists(" : "attribute_not_exists(") + target + ")";
-                case "attributeType" -> "attribute_type(" + target + ", " + bind(value + operator, operand) + ")";
-                default -> throw invalidFilter("Unsupported filter operator " + operator + " on " + field);
+                case "attributeType" -> "attribute_type(" + target + ","
+                        + bind(value + operator, attributeType(operand)) + ")";
+                default -> throw new InvalidFilterException("unsupported operator " + operator + " on " + target);
+            };
+        }
+
+        private String in(String target, Object operand, String value) {
+            if (!(operand instanceof List<?> options)) {
+                throw new InvalidFilterException("in takes a list, got: " + operand);
+            }
+            if (options.isEmpty()) {
+                return "null";
+            }
+            List<String> placeholders = new ArrayList<>();
+            for (Object option : options) {
+                placeholders.add(bind(value + "_" + placeholders.size(), option));
+            }
+            return target + " IN (" + String.join(", ", placeholders) + ")";
+        }
+
+        /** The operand is a name from Amplify's ModelAttributeTypes enum, not DynamoDB's own type letter. */
+        private String attributeType(Object name) {
+            return switch (String.valueOf(name)) {
+                case "string" -> "S";
+                case "number" -> "N";
+                case "binary" -> "B";
+                case "bool" -> "BOOL";
+                case "list" -> "L";
+                case "map" -> "M";
+                case "stringSet" -> "SS";
+                case "numberSet" -> "NS";
+                case "binarySet" -> "BS";
+                case "_null" -> "NULL";
+                default -> throw new InvalidFilterException("unknown attributeType " + name);
             };
         }
 
         private String bind(String placeholder, Object operand) {
-            values.put(placeholder, dynamoDb.toDynamoDB(operand));
+            values.put(placeholder, attributeValue(operand));
             return placeholder;
+        }
+
+        /** AppSync's text form: a number unquoted, and a null as {@code {"NULL": null}}. */
+        private Map<String, Object> attributeValue(Object value) {
+            return switch (value) {
+                case null -> Collections.singletonMap("NULL", null);
+                case Number number -> Map.of("N", number);
+                case List<?> list -> Map.of("L", list.stream().map(this::attributeValue).toList());
+                default -> dynamoDb.toDynamoDB(value);
+            };
+        }
+
+        private static Map<?, ?> object(Object value, String what) {
+            if (value instanceof Map<?, ?> map) {
+                return map;
+            }
+            throw new InvalidFilterException(what + " must be an object, got: " + value);
+        }
+
+        private static String join(List<String> clauses, String operator) {
+            return clauses.stream().filter(clause -> !clause.isEmpty()).collect(Collectors.joining(operator));
+        }
+
+        private static String joinInParentheses(List<String> clauses, String operator) {
+            boolean several = clauses.stream().filter(clause -> !clause.isEmpty()).count() > 1;
+            return several ? "(" + join(clauses, operator) + ")" : join(clauses, operator);
         }
     }
 }

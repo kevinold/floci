@@ -67,10 +67,8 @@ public class AppSyncUtil {
         return VtlUtilFunctions.base64Decode(s);
     }
 
-    /** Takes any value, because Amplify's templates parse the map a {@code $util.transform} helper returns. */
-    public Object parseJson(Object json) {
-        return VtlUtilFunctions.parseJson(objectMapper, json == null || json instanceof String
-                ? (String) json : toJson(json));
+    public Object parseJson(String s) {
+        return VtlUtilFunctions.parseJson(objectMapper, s);
     }
 
     public String toJson(Object o) {

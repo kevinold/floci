@@ -89,6 +89,8 @@ public class VtlTemplateEngine {
         engine.setProperty("resource.loader.string.class",
                 "org.apache.velocity.runtime.resource.loader.StringResourceLoader");
         engine.setProperty(RuntimeConstants.MAX_NUMBER_LOOPS, config.services().apigateway().vtlMaxLoops());
+        // AWS takes $context.responseOverride.header.Access-Control-Allow-Origin, which the CDK writes for CORS
+        engine.setProperty(RuntimeConstants.PARSER_HYPHEN_ALLOWED, true);
         VtlSandbox.restrictIntrospection(engine);
         engine.init();
         VtlSandbox.installSandboxedForeach(engine);

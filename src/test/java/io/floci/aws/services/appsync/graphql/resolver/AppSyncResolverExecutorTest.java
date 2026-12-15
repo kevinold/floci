@@ -1251,16 +1251,32 @@ class AppSyncResolverExecutorTest {
         assertTrue(noneInvoker.requests.isEmpty());
     }
 
-    @Test
-    void vtlFunctionRequestWithoutVersionFailsBeforeDataSourceInvocation() {
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"payload\":{}}", "{\"version\":\"2017-02-28\",\"payload\":{}}"})
+    void aFunctionsVersionIsItsFunctionVersionWhateverItsRequestTemplateSays(String requestTemplate) {
         when(appSync.getDataSource(API_ID, "local"))
                 .thenReturn(dataSource("local", DataSourceType.NONE));
         when(appSync.getFunction(API_ID, "fn1")).thenReturn(vtlFunction("fn1", "local",
-                "{\"payload\":{}}", "$util.toJson($ctx.result)"));
+                requestTemplate, "{\"done\": true}"));
         Resolver resolver = resolver(ResolverKind.PIPELINE, null);
         resolver.setRequestMappingTemplate("{}");
-        resolver.setResponseMappingTemplate("$util.toJson($ctx.result)");
+        resolver.setResponseMappingTemplate("$util.toJson($ctx.prev.result)");
         resolver.setPipelineConfig(Map.of("functions", List.of("fn1")));
+
+        ResolverOutcome result = executor.execute(resolver, invocation(Map.of()));
+
+        assertTrue(result.errors().isEmpty(), () -> result.errors().toString());
+        assertEquals(Map.of("done", true), result.data());
+    }
+
+    @Test
+    void aVtlUnitResolverNeedsTheVersionInItsRequestTemplate() {
+        when(appSync.getDataSource(API_ID, "local"))
+                .thenReturn(dataSource("local", DataSourceType.NONE));
+        Resolver resolver = resolver(ResolverKind.UNIT, null);
+        resolver.setDataSourceName("local");
+        resolver.setRequestMappingTemplate("{\"payload\":{}}");
+        resolver.setResponseMappingTemplate("$util.toJson($ctx.result)");
 
         ResolverOutcome result = executor.execute(resolver, invocation(Map.of()));
 

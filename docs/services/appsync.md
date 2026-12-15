@@ -415,6 +415,10 @@ The existing VTL loop, output-size, timeout, and reflection-sandbox limits apply
 `2017-02-28` template version and VTL-backed EventBridge, OpenSearch, and Bedrock data sources
 are not included.
 
+A unit resolver names the version in its request template. A pipeline function takes it from its
+`functionVersion`, as on AWS, so its template can leave `version` out, and one it does give is
+ignored.
+
 | Setting | Env | Default |
 |---|---|---|
 | `floci.services.appsync.js-runtime.enabled` | `FLOCI_SERVICES_APPSYNC_JS_RUNTIME_ENABLED` | `true` |

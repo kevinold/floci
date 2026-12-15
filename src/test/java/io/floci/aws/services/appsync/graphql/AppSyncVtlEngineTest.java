@@ -596,6 +596,21 @@ class AppSyncVtlEngineTest {
         }
 
         @Test
+        void h4_velocityCountCountsTheIterationsFromOne() {
+            AppSyncVtlResult result = engine.evaluate(
+                    "#foreach($i in ['a','b'])#name$velocityCount = :$i$foreach.count #end", defaultCtx());
+            assertEquals("#name1 = :a1 #name2 = :b2 ", result.output());
+        }
+
+        @Test
+        void h4_velocityCountBelongsToTheInnermostLoop() {
+            AppSyncVtlResult result = engine.evaluate(
+                    "#foreach($i in [1,2])[#foreach($j in [1,2,3])#if($j == 3)#break#end$velocityCount#end"
+                            + "|$velocityCount]#end$!velocityCount", defaultCtx());
+            assertEquals("[12|1][12|2]", result.output());
+        }
+
+        @Test
         void h5_nullReference() {
             AppSyncVtlResult result = engine.evaluate("$context.nonexistent", defaultCtx());
             assertEquals("$context.nonexistent", result.output());

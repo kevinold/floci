@@ -411,6 +411,9 @@ nested `and`, `or` and `not`. Any other operator fails the field with `errorType
 `$util.transform.toDynamoDBConditionExpression`, which Amplify's generated templates call for the
 condition of a write, converts in the same way.
 
+Inside `#foreach`, the iteration number is in `$foreach.count` and, as in Velocity 1.x, in
+`$velocityCount`, which the templates Amplify generates use.
+
 The existing VTL loop, output-size, timeout, and reflection-sandbox limits apply. The
 `2017-02-28` template version and VTL-backed EventBridge, OpenSearch, and Bedrock data sources
 are not included.

@@ -32,6 +32,7 @@ import java.util.Map;
  * strings that $ctx, literals and $util results are made of.
  */
 @RegisterForReflection(targets = {
+        AppSyncForeach.class,
         ReturnDirective.class,
         AppSyncUtil.class,
         StrUtil.class,
@@ -68,7 +69,7 @@ public class AppSyncVtlEngine {
         engine.setProperty(RuntimeConstants.MAX_NUMBER_LOOPS, config.services().appsync().vtlMaxLoops());
         VtlSandbox.restrictIntrospection(engine);
         engine.init();
-        VtlSandbox.installSandboxedForeach(engine);
+        VtlSandbox.installSandboxedForeach(engine, AppSyncForeach.class);
     }
 
     public AppSyncVtlResult evaluate(String template, AppSyncVtlContext ctx) {

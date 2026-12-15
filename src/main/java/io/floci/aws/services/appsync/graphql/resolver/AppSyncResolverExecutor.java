@@ -360,7 +360,10 @@ public class AppSyncResolverExecutor {
             if (!(request instanceof Map<?, ?> map)) {
                 throw mappingTemplateError("VTL request mapping template must render a JSON object");
             }
-            validateVtlRequestVersion(map);
+            // A function's version is its functionVersion: one in its template "will not be honored".
+            if (!stage.function()) {
+                validateVtlRequestVersion(map);
+            }
             return switch (dataSource.getType()) {
                 case NONE -> prepareVtlNoneRequest(map);
                 case AMAZON_DYNAMODB -> prepareVtlDynamoDbRequest(map);

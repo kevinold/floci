@@ -696,5 +696,16 @@ class LeafCfnProvisionerTest {
             // The stub arm would have added a fake Arn here; the real type has no attributes.
             assertTrue(r.getAttributes().isEmpty(), "CDK::Metadata exposes no Fn::GetAtt attributes");
         }
+
+        @Test
+        void anUpdateKeepsThePhysicalId() {
+            StackResource r = resource("CDKMetadata", "AWS::CDK::Metadata");
+            provisioner.provision(r, props("{\"Analytics\":\"v2:deflate64:a\"}"), ctx);
+            String created = r.getPhysicalId();
+
+            provisioner.provision(r, props("{\"Analytics\":\"v2:deflate64:b\"}"), ctx);
+
+            assertEquals(created, r.getPhysicalId());
+        }
     }
 }

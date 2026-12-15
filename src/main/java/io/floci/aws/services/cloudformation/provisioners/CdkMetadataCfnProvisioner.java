@@ -10,7 +10,8 @@ import java.util.UUID;
 /**
  * Provisions {@code AWS::CDK::Metadata}, the analytics marker the CDK toolchain adds to synthesized
  * templates. It backs no service, so provisioning is just a physical id: without one the stack
- * would still succeed via the stub path, but with a fake ARN attribute the real type never has.
+ * would still succeed via the stub path, but with a fake ARN attribute the real type never has. An
+ * update keeps that id, so it is in place and a failed stack update can roll it back.
  */
 @ApplicationScoped
 public class CdkMetadataCfnProvisioner implements CfnResourceProvisioner {
@@ -22,6 +23,9 @@ public class CdkMetadataCfnProvisioner implements CfnResourceProvisioner {
 
     @Override
     public void provision(StackResource r, JsonNode props, ProvisionContext ctx) {
+        if (ProvisionContext.isUpdate(r.getPhysicalId())) {
+            return;
+        }
         r.setPhysicalId("cdk-metadata-" + UUID.randomUUID().toString().substring(0, 8));
     }
 }

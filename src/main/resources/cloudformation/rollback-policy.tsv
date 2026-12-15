@@ -46,7 +46,7 @@ AWS::Bedrock::ApplicationInferenceProfile	own
 AWS::BedrockAgentCore::Memory	own
 AWS::BedrockAgentCore::Runtime	own
 AWS::BedrockAgentCore::RuntimeEndpoint	own
-AWS::CDK::Metadata	none:an update changes nothing
+AWS::CDK::Metadata	replay
 AWS::CertificateManager::Certificate	unchecked:replaying the previous properties is not checked yet
 AWS::CloudFormation::CustomResource	own
 AWS::CloudFormation::StackSet	own

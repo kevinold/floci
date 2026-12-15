@@ -82,6 +82,26 @@ class CloudFormationRollbackReplayIntegrationTest {
         }
     }
 
+    /** Every CDK stack carries one, and its value changes with the constructs in use. */
+    @Test
+    void cdkMetadataDoesNotStopARollback() {
+        String stackName = "rollback-cdk-metadata-" + Long.toString(System.nanoTime(), 36);
+        String metadata = "{\"Analytics\": \"v2:deflate64:%s\"}";
+        try (CloudFormationClient cfn =
+                     AwsTestClients.create(CloudFormationClient.builder(), "000000000000", Region.US_EAST_1)) {
+            CfnStackWaits.createStack(cfn, stackName,
+                    TEMPLATE.formatted("AWS::CDK::Metadata", metadata.formatted("one"), "", ""), "CREATE_COMPLETE");
+            try {
+                String physicalId = CfnRequests.physicalIdUnauthenticated(stackName, "Subject");
+                CfnStackWaits.updateStack(cfn, stackName, TEMPLATE.formatted("AWS::CDK::Metadata",
+                        metadata.formatted("two"), "", CfnStackWaits.failingResourceAfter("Subject")), "UPDATE_ROLLBACK_COMPLETE");
+                assertEquals(physicalId, CfnRequests.physicalIdUnauthenticated(stackName, "Subject"));
+            } finally {
+                CfnStackWaits.deleteStack(cfn, stackName);
+            }
+        }
+    }
+
     @Test
     void rollbackRestoresResourcesInTheReverseOfTheUpdateOrder() {
         String stackName = "rollback-order-" + Long.toString(System.nanoTime(), 36);

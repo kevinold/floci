@@ -11,6 +11,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
@@ -220,7 +221,34 @@ public class DynamoDbDataSourceInvoker implements AppSyncDataSourceInvoker {
      */
     private void applyExpressionMaps(ObjectNode target, JsonNode source) {
         mergeInto(target, "ExpressionAttributeNames", source.path("expressionNames"));
-        mergeInto(target, "ExpressionAttributeValues", source.path("expressionValues"));
+        mergeInto(target, "ExpressionAttributeValues", dynamoDbForm(source.path("expressionValues")));
+    }
+
+    /**
+     * Attribute values as DynamoDB's API takes them. {@code $util.transform} writes a number unquoted and a null as
+     * {@code {"NULL": null}}, as on AppSync, and DynamoDB refuses both.
+     */
+    private JsonNode dynamoDbForm(JsonNode node) {
+        if (node.isArray()) {
+            ArrayNode array = objectMapper.createArrayNode();
+            node.forEach(element -> array.add(dynamoDbForm(element)));
+            return array;
+        }
+        if (!node.isObject()) {
+            return node;
+        }
+        ObjectNode object = objectMapper.createObjectNode();
+        node.properties().forEach(member -> {
+            JsonNode value = member.getValue();
+            if ("N".equals(member.getKey()) && value.isNumber()) {
+                object.put("N", JsonNodes.asText(value));
+            } else if ("NULL".equals(member.getKey()) && value.isNull()) {
+                object.put("NULL", true);
+            } else {
+                object.set(member.getKey(), dynamoDbForm(value));
+            }
+        });
+        return object;
     }
 
     private void mergeInto(ObjectNode target, String field, JsonNode addition) {

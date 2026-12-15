@@ -1,0 +1,41 @@
+# What AWS AppSync answered, through EvaluateMappingTemplate, for toDynamoDBFilterExpression and for
+# toDynamoDBConditionExpression, which answer alike. Columns: filter, answer.
+{"and":[{"a":{"eq":"x"}},{"b":{"eq":"y"}}]}	{"expression":"((#a = :and_0_a_eq) AND (#b = :and_1_b_eq))","expressionNames":{"#a":"a","#b":"b"},"expressionValues":{":and_0_a_eq":{"S":"x"},":and_1_b_eq":{"S":"y"}}}
+{"and":{"a":{"eq":"x"}}}	null
+{"a":{"beginsWith":"x"}}	{"expression":"(begins_with(#a,:a_beginsWith))","expressionNames":{"#a":"a"},"expressionValues":{":a_beginsWith":{"S":"x"}}}
+{"a":{"between":[1,2]}}	{"expression":"(#a BETWEEN :a_between_start AND :a_between_end)","expressionNames":{"#a":"a"},"expressionValues":{":a_between_start":{"N":1},":a_between_end":{"N":2}}}
+{"a":{"contains":"x"}}	{"expression":"(contains(#a,:a_contains))","expressionNames":{"#a":"a"},"expressionValues":{":a_contains":{"S":"x"}}}
+{"a-b":{"eq":"x"}}	{"expression":"(#a-b = :a-b_eq)","expressionNames":{"#a-b":"a-b"},"expressionValues":{":a-b_eq":{"S":"x"}}}
+{}	{"expression":"","expressionNames":{},"expressionValues":{}}
+{"a":{"eq":"x"}}	{"expression":"(#a = :a_eq)","expressionNames":{"#a":"a"},"expressionValues":{":a_eq":{"S":"x"}}}
+{"a":{"eq":true}}	{"expression":"(#a = :a_eq)","expressionNames":{"#a":"a"},"expressionValues":{":a_eq":{"BOOL":true}}}
+{"a":{"eq":["x"]}}	{"expression":"(#a = :a_eq)","expressionNames":{"#a":"a"},"expressionValues":{":a_eq":{"L":[{"S":"x"}]}}}
+{"a":{"eq":null}}	{"expression":"(#a = :a_eq)","expressionNames":{"#a":"a"},"expressionValues":{":a_eq":{"NULL":null}}}
+{"a":{"attributeExists":true}}	{"expression":"(attribute_exists(#a))","expressionNames":{"#a":"a"},"expressionValues":{}}
+{"c":{"eq":"z"},"or":[{"a":{"eq":"x"}},{"a":{"eq":"y"}}]}	{"expression":"(#c = :c_eq) AND ((#a = :or_0_a_eq) OR (#a = :or_1_a_eq))","expressionNames":{"#c":"c","#a":"a"},"expressionValues":{":c_eq":{"S":"z"},":or_0_a_eq":{"S":"x"},":or_1_a_eq":{"S":"y"}}}
+{"a":{}}	{"expression":"","expressionNames":{"#a":"a"},"expressionValues":{}}
+{"a":null}	null
+{"a":{"ge":1}}	{"expression":"(#a >= :a_ge)","expressionNames":{"#a":"a"},"expressionValues":{":a_ge":{"N":1}}}
+{"a":{"gt":1}}	{"expression":"(#a > :a_gt)","expressionNames":{"#a":"a"},"expressionValues":{":a_gt":{"N":1}}}
+{"a":{"in":["x","y"]}}	{"expression":"(#a IN (:a_in_0, :a_in_1))","expressionNames":{"#a":"a"},"expressionValues":{":a_in_1":{"S":"y"},":a_in_0":{"S":"x"}}}
+{"a":{"in":[]}}	{"expression":"(null)","expressionNames":{"#a":"a"},"expressionValues":{}}
+{"a":{"le":1}}	{"expression":"(#a <= :a_le)","expressionNames":{"#a":"a"},"expressionValues":{":a_le":{"N":1}}}
+{"a":{"lt":1}}	{"expression":"(#a < :a_lt)","expressionNames":{"#a":"a"},"expressionValues":{":a_lt":{"N":1}}}
+{"a":{"ne":"x"}}	{"expression":"(#a <> :a_ne)","expressionNames":{"#a":"a"},"expressionValues":{":a_ne":{"S":"x"}}}
+{"a":{"ne":null}}	{"expression":"(#a <> :a_ne)","expressionNames":{"#a":"a"},"expressionValues":{":a_ne":{"NULL":null}}}
+{"and":[{"or":[{"a":{"eq":"x"}},{"a":{"eq":"y"}}]},{"not":{"b":{"eq":"z"}}}]}	{"expression":"(((#a = :and_0_or_0_a_eq) OR (#a = :and_0_or_1_a_eq)) AND (NOT (#b = :and_1_not_b_eq)))","expressionNames":{"#a":"a","#b":"b"},"expressionValues":{":and_0_or_0_a_eq":{"S":"x"},":and_0_or_1_a_eq":{"S":"y"},":and_1_not_b_eq":{"S":"z"}}}
+{"not":{"a":{"eq":"x"}}}	{"expression":"(NOT (#a = :not_a_eq))","expressionNames":{"#a":"a"},"expressionValues":{":not_a_eq":{"S":"x"}}}
+{"a":{"notContains":"x"}}	{"expression":"(NOT contains(#a,:a_notContains))","expressionNames":{"#a":"a"},"expressionValues":{":a_notContains":{"S":"x"}}}
+{"a":{"attributeExists":false}}	{"expression":"(attribute_not_exists(#a))","expressionNames":{"#a":"a"},"expressionValues":{}}
+{"not":{"a":{"eq":"x"},"b":{"eq":"y"}}}	{"expression":"(NOT (#a = :not_a_eq) AND (#b = :not_b_eq))","expressionNames":{"#a":"a","#b":"b"},"expressionValues":{":not_a_eq":{"S":"x"},":not_b_eq":{"S":"y"}}}
+{"or":[{"a":{"eq":"x"}},{"b":{"eq":"y"}}]}	{"expression":"((#a = :or_0_a_eq) OR (#b = :or_1_b_eq))","expressionNames":{"#a":"a","#b":"b"},"expressionValues":{":or_0_a_eq":{"S":"x"},":or_1_b_eq":{"S":"y"}}}
+{"or":[]}	{"expression":"","expressionNames":{},"expressionValues":{}}
+{"or":[{"a":{"eq":"x"}}]}	{"expression":"(#a = :or_0_a_eq)","expressionNames":{"#a":"a"},"expressionValues":{":or_0_a_eq":{"S":"x"}}}
+{"and":[{"a":{"eq":"x"}},{"a":{"ne":"y"}}]}	{"expression":"((#a = :and_0_a_eq) AND (#a <> :and_1_a_ne))","expressionNames":{"#a":"a"},"expressionValues":{":and_0_a_eq":{"S":"x"},":and_1_a_ne":{"S":"y"}}}
+{"a":{"size":{"between":[1,2]}}}	{"expression":"(size(#a) BETWEEN :a_size_between_start AND :a_size_between_end)","expressionNames":{"#a":"a"},"expressionValues":{":a_size_between_start":{"N":1},":a_size_between_end":{"N":2}}}
+{"a":{"size":{"gt":1}}}	{"expression":"(size(#a) > :a_size_gt)","expressionNames":{"#a":"a"},"expressionValues":{":a_size_gt":{"N":1}}}
+{"a":{"eq":"x"},"b":{"eq":"y"}}	{"expression":"(#a = :a_eq) AND (#b = :b_eq)","expressionNames":{"#a":"a","#b":"b"},"expressionValues":{":b_eq":{"S":"y"},":a_eq":{"S":"x"}}}
+{"a":{"gt":1,"lt":5}}	{"expression":"((#a > :a_gt) AND (#a < :a_lt))","expressionNames":{"#a":"a"},"expressionValues":{":a_lt":{"N":5},":a_gt":{"N":1}}}
+{"a":{"attributeType":"S"}}	null
+{"a":{"attributeType":"string"}}	{"expression":"(attribute_type(#a,:a_attributeType))","expressionNames":{"#a":"a"},"expressionValues":{":a_attributeType":{"S":"S"}}}
+{"a":{"nope":"x"}}	null

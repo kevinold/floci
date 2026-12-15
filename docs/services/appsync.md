@@ -403,11 +403,13 @@ function, skips any remaining work in the function, and continues with the next 
 after template. `$util.error` fails the field with its selected type and details, and
 `$util.appendError` reports an error beside the returned data.
 
-`$util.transform.toDynamoDBFilterExpression` turns a GraphQL filter into `expression`,
+`$util.transform.toDynamoDBFilterExpression` turns a GraphQL filter into the JSON text of `expression`,
 `expressionNames` and `expressionValues`, as on AWS: `{"title": {"contains": "x"}}` becomes
-`contains(#title, :title_contains)`. It takes `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between`, `in`,
+`(contains(#title,:title_contains))`. It takes `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `between`, `in`,
 `contains`, `notContains`, `beginsWith`, `attributeExists`, `attributeType` and `size` on a field, and
-nested `and`, `or` and `not`. Any other operator fails the field with `errorType: MappingTemplate`.
+nested `and`, `or` and `not`. A filter it cannot convert, one with another operator for instance, gives
+null and a warning in Floci's log. `attributeType` takes the names of Amplify's `ModelAttributeTypes`,
+such as `string`. With several fields in one `not`, only the first is negated; AWS does the same.
 `$util.transform.toDynamoDBConditionExpression`, which Amplify's generated templates call for the
 condition of a write, converts in the same way.
 

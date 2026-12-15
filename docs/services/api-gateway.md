@@ -1017,6 +1017,10 @@ Velocity evaluation error does; neither introduces a new error shape. This appli
 Gateway v1 (`AWS`/Lambda mapping templates) and the AppSync resolver templates described in
 [appsync.md](appsync.md).
 
+API Gateway templates accept a hyphen inside a name, so
+`$context.responseOverride.header.Access-Control-Allow-Origin` sets that header. Put spaces around a
+minus sign: `$a - $b`.
+
 ## API Gateway v2 (HTTP and WebSocket APIs) {#v2}
 
 ### Integration descriptions

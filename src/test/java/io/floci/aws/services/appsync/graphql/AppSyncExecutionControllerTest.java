@@ -12,9 +12,13 @@ import io.floci.aws.services.appsync.graphql.auth.AppSyncAuthContext;
 import io.floci.aws.services.appsync.graphql.auth.AuthMiddleware;
 import io.floci.aws.services.appsync.graphql.auth.AuthRequestInfo;
 import io.floci.aws.services.appsync.graphql.auth.SidecarFieldAuthorizationPlanner;
+import io.floci.aws.services.appsync.graphql.realtime.AppSyncSubscriptions;
+import io.floci.aws.services.appsync.graphql.realtime.MutationEvents;
 import io.floci.aws.services.appsync.graphql.resolver.AppSyncResolverError;
 import io.floci.aws.services.appsync.graphql.resolver.AppSyncResolverExecutor;
 import io.floci.aws.services.appsync.graphql.resolver.ResolverCallbackSessions;
+import io.floci.aws.services.appsync.graphql.resolver.ResolverInvocation;
+import io.floci.aws.services.appsync.graphql.resolver.ResolverOutcome;
 import io.floci.aws.services.appsync.model.AuthenticationType;
 import io.floci.aws.services.appsync.model.DataSource;
 import io.floci.aws.services.appsync.model.DataSourceType;
@@ -70,6 +74,8 @@ class AppSyncExecutionControllerTest {
     AppSyncResolverExecutor resolverExecutor;
     @Mock
     ContainerReachableEndpoint reachableEndpoint;
+    @Mock
+    AppSyncSubscriptions subscriptions;
 
     private final ResolverCallbackSessions callbackSessions = new ResolverCallbackSessions();
     private AppSyncExecutionController controller;
@@ -90,7 +96,8 @@ class AppSyncExecutionControllerTest {
                 new RegionResolver("cn-north-1", "000000000000"),
                 resolverExecutor,
                 callbackSessions,
-                reachableEndpoint);
+                reachableEndpoint,
+                subscriptions);
 
         jsonHeaders = mock(HttpHeaders.class);
         lenient().when(jsonHeaders.getHeaderString(HttpHeaders.CONTENT_TYPE)).thenReturn("application/json");
@@ -276,6 +283,42 @@ class AppSyncExecutionControllerTest {
         assertEquals("http://floci.local:4566/_floci/appsync/resolve", spec.getValue().url());
         assertNotNull(spec.getValue().token());
         assertEquals(100, spec.getValue().maxBatch());
+    }
+
+    @Test
+    void aMutationHandsWhatItsResolversReturnedToTheSubscribers() {
+        planMutation();
+        when(subscriptions.hasSubscribers("api-1")).thenReturn(true);
+        when(sidecarClient.execute(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+            GraphqlSidecarClient.ResolveSpec spec = call.getArgument(6);
+            callbackSessions.find(spec.token()).orElseThrow().interceptor().answer(
+                    new ResolverInvocation("api-1", "Mutation", "createNote", Map.of(), null, List.of("made"),
+                            Map.of(), List.of("id"), null, "API_KEY"),
+                    () -> new ResolverOutcome(Map.of("id", "n-1", "unselected", true), null, List.of()));
+            return Map.of("data", Map.of());
+        });
+
+        controller.execute("api-1", jsonHeaders, "{\"query\":\"mutation { made: createNote { id } }\"}");
+
+        verify(subscriptions).publish("api-1",
+                List.of(new MutationEvents.Event("createNote", Map.of("id", "n-1"))));
+    }
+
+    @Test
+    void aMutationNobodySubscribesToPublishesNothing() {
+        planMutation();
+        when(sidecarClient.execute(any(), any(), any(), any(), any(), any(), any())).thenReturn(Map.of("data", Map.of()));
+
+        controller.execute("api-1", jsonHeaders, "{\"query\":\"mutation { createNote { id } }\"}");
+
+        verify(subscriptions, never()).publish(any(), any());
+    }
+
+    private void planMutation() {
+        planTwoFieldsOneWithAResolver();
+        when(sidecarClient.plan(any(), any(), any(), any())).thenReturn(new GraphqlSidecarClient.PlanResult("MUTATION",
+                List.of(new GraphqlSidecarClient.PlannedField("Mutation", "createNote", List.of(), List.of()))));
+        when(resolverExecutor.findResolver("api-1", "Mutation", "createNote")).thenReturn(new Resolver());
     }
 
     @Test

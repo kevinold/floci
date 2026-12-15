@@ -1,5 +1,6 @@
 package io.floci.aws.services.appsync.graphql;
 
+import io.floci.aws.services.appsync.graphql.util.AppSyncExtensions;
 import io.floci.aws.services.appsync.graphql.util.AppSyncUtil;
 import tools.jackson.databind.ObjectMapper;
 
@@ -12,6 +13,7 @@ public class AppSyncVtlContext {
 
     private final Map<String, Object> contextMap;
     private final AppSyncUtil util;
+    private final AppSyncExtensions extensions = new AppSyncExtensions();
     private final List<Map<String, Object>> appendedErrors;
 
     public AppSyncVtlContext(
@@ -79,6 +81,10 @@ public class AppSyncVtlContext {
 
     public AppSyncUtil getUtil() {
         return util;
+    }
+
+    public AppSyncExtensions getExtensions() {
+        return extensions;
     }
 
     public List<Map<String, Object>> getAppendedErrors() {

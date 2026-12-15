@@ -95,6 +95,24 @@ class IamAuthValidatorTest {
     }
 
     @Test
+    void aRealtimeHandshakeIsSignedForItsOwnPath() throws Exception {
+        when(iamService.resolveCallerArn("AKIAGOOD"))
+                .thenReturn(Optional.of("arn:aws:iam::000000000000:user/alice"));
+        Map<String, String> connect = AppSyncRequestSigner.signedHeaders(
+                "api-1", HOST, "{}", "AKIAGOOD", "good-secret", REGION, NOW, "/connect");
+        AuthRequestInfo handshake = new AuthRequestInfo(null, null, Map.of(), List.of("10.0.0.1"),
+                "req-1", "000000000000", "us-east-1", connect, "{}", "/connect");
+
+        assertEquals("alice", validator.validateRequest(authorization(connect), "api-1", handshake).get("username"));
+
+        Map<String, String> request = AppSyncRequestSigner.signedHeaders(
+                "api-1", HOST, "{}", "AKIAGOOD", "good-secret", REGION, NOW);
+        assertThrows(AppSyncTransportException.class,
+                () -> validator.validateRequest(authorization(request), "api-1", new AuthRequestInfo(null, null, Map.of(),
+                        List.of(), "req-1", "000000000000", "us-east-1", request, "{}", "/connect")));
+    }
+
+    @Test
     void knownRequestDenyThrows401() throws Exception {
         when(iamService.resolveCallerContext("AKIDDENY")).thenReturn(CallerContext.of(List.of(DENY)));
         Map<String, String> signed = AppSyncRequestSigner.signedHeaders(

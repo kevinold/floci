@@ -5,6 +5,10 @@ import io.floci.aws.services.appsync.graphql.GraphqlValues;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * @param signedPathSuffix what follows the endpoint's path in the path a SigV4 signature covers: {@code /connect} for
+ *                         the handshake of a realtime connection, otherwise empty
+ */
 public record AuthRequestInfo(
         String query,
         String operationName,
@@ -14,8 +18,15 @@ public record AuthRequestInfo(
         String accountId,
         String region,
         Map<String, String> requestHeaders,
-        String rawBody
+        String rawBody,
+        String signedPathSuffix
 ) {
+    public AuthRequestInfo(String query, String operationName, Map<String, Object> variables, List<String> sourceIp,
+                           String requestId, String accountId, String region, Map<String, String> requestHeaders,
+                           String rawBody) {
+        this(query, operationName, variables, sourceIp, requestId, accountId, region, requestHeaders, rawBody, "");
+    }
+
     public AuthRequestInfo {
         sourceIp = sourceIp == null ? List.of() : List.copyOf(sourceIp);
         // A request may send a variable as null, which Map.copyOf would reject.

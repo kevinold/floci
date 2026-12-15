@@ -4,6 +4,7 @@ import io.floci.aws.config.EmulatorConfig;
 import io.floci.aws.services.apigateway.BoundedWriter;
 import io.floci.aws.services.apigateway.VtlExecutionGuard;
 import io.floci.aws.services.apigateway.VtlSandbox;
+import io.floci.aws.services.appsync.graphql.util.AppSyncExtensions;
 import io.floci.aws.services.appsync.graphql.util.AppSyncUtil;
 import io.floci.aws.services.appsync.graphql.util.DynamoDbUtil;
 import io.floci.aws.services.appsync.graphql.util.ListUtil;
@@ -35,6 +36,7 @@ import java.util.Map;
         AppSyncForeach.class,
         ReturnDirective.class,
         AppSyncUtil.class,
+        AppSyncExtensions.class,
         StrUtil.class,
         TimeUtil.class,
         MathUtil.class,
@@ -90,6 +92,7 @@ public class AppSyncVtlEngine {
         AppSyncUtil util = ctx.getUtil();
         vc.put("util", util);
         vc.put("utils", util);
+        vc.put("extensions", ctx.getExtensions());
 
         StringWriter rawWriter = new StringWriter();
         BoundedWriter writer = new BoundedWriter(rawWriter, config.services().appsync().vtlMaxOutputChars());

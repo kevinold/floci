@@ -235,7 +235,7 @@ Responses are `application/json` with AWS AppSync wire shapes (`data` / `errors[
 | Case | HTTP | Notes |
 |---|---|---|
 | Query / introspection / validation / syntax (incl. blank `query`) | 200 | Fields with an `APPSYNC_JS` resolver or a VTL UNIT resolver over `NONE` are resolved (see [Resolver execution](#resolver-execution)). A field with no resolver is `null` |
-| HTTP subscription operation | 200 | `OperationNotSupported` (realtime WebSocket is a later phase) |
+| HTTP subscription operation | 200 | `OperationNotSupported`; subscriptions run over the [realtime endpoint](#realtime-subscriptions) |
 | Empty body / `{}` / `[]` / unparseable JSON / bad Content-Type | 400 | `MalformedHttpRequestException` |
 | Missing `operationName` with multiple operations | 400 | `BadRequestException` — `Missing operation name.` |
 | Unknown `apiId` | 404 | `NotFoundException` |
@@ -334,8 +334,8 @@ which is the one failure an emulator must not have.
 `@aws-appsync/utils` and `@aws-appsync/utils/rds` resolve to a shim the sidecar writes at boot, not
 the published package, so a resolver call never depends on npm being reachable. Covered:
 `util.error` / `appendError` / `unauthorized`, `util.autoId`, `util.time.*`, `util.dynamodb.*`,
-`util.parseJson` / `toJson` and the type predicates, `runtime.earlyReturn`, `extensions.*` (accepted,
-no-ops), and from `/rds`: `toJsonObject`, `sql`, `select`, `insert`, `update`, `remove`,
+`util.parseJson` / `toJson` and the type predicates, `runtime.earlyReturn`,
+`extensions.setSubscriptionFilter`, the other `extensions.*` (accepted, no-ops), and from `/rds`: `toJsonObject`, `sql`, `select`, `insert`, `update`, `remove`,
 `createPgStatement` and `typeHint`. Anything outside that set throws by name rather than answering
 `undefined`, so a gap is visible instead of silent. `@aws-appsync/utils/dynamodb` covers `get`,
 `put` and `remove`; `update`, `scan`, `query`, `sync` and `operations` compile a condition or update
@@ -566,6 +566,47 @@ The native service's response is preserved in either mode. Step Functions tokens
 their owning account and region. Other signing services, operations, endpoint forms, and authorization
 types are unsupported and fail before credentials or a request are sent.
 
+## Realtime subscriptions
+
+| Surface | Path | Subprotocol |
+|---|---|---|
+| WebSocket | `GET /v1/apis/{apiId}/graphql/realtime` | `graphql-ws` |
+
+This is the GraphQL endpoint's URL with `/realtime` after it, where AppSync's clients look for the
+realtime endpoint of an API on a custom domain. They always use `wss://`, so a client needs
+[TLS](../configuration/tls.md) and has to trust Floci's certificate.
+
+The credentials are a JSON object of headers, the same as for a GraphQL request, in one of AppSync's
+three places: base64url encoded in a second subprotocol, `header-<value>`; base64 encoded in the
+`header` query parameter; or the request's own HTTP headers. Each `start` message carries its own in
+`payload.extensions.authorization`. An IAM caller signs `POST <endpoint>/connect` with the body `{}`
+for the connection, and `POST <endpoint>` with the `data` text as the body for a subscription.
+
+| Client sends | Floci answers |
+|---|---|
+| `connection_init` | `connection_ack`, or `connection_error` and a closed connection. Anything sent before the `connection_ack` is ignored |
+| `start` | `start_ack`, or `error` with the GraphQL errors |
+| `stop` | `complete` |
+| | `data` for each event, `ka` every 60 seconds |
+
+Starting a subscription runs the resolver of its field, which may refuse it with `util.error` or
+`util.unauthorized`. A mutation, over HTTP or from an EventBridge target, then reaches each
+subscription whose `@aws_subscribe` names it:
+
+- The subscription's arguments have to equal the event's fields of the same name. An argument left
+  out does not filter, and a `null` argument matches events without that field.
+- `extensions.setSubscriptionFilter` in the resolver's response handler, VTL or `APPSYNC_JS`, replaces
+  that with an enhanced filter. All its operators are supported, as are dotted names for nested
+  fields. `util.transform.toSubscriptionFilter` builds one from a GraphQL filter input, and answers
+  as AWS does for 41 filters that were evaluated there with `EvaluateMappingTemplate`.
+- An event holds only the fields the mutation selected. A field the subscriber selected and the
+  mutation did not is `null`, with an error if it is non-null. The caller's and the subscriber's
+  field authorization both apply.
+
+A mutation field that fails or returns `null` is no event. The limits AppSync sets on connections,
+subscriptions, filters and message rates are not applied, and a connection is not closed after 24
+hours.
+
 ## Pagination
 
 All `List` operations support cursor-based pagination via query parameters:
@@ -640,7 +681,6 @@ differences:
   matching WebSocket URL ending in `/graphql/realtime`. `GraphQLDns` and `RealtimeDns` are the
   host of `base-url`. AWS returns `https://<id>.appsync-api.<region>.amazonaws.com/graphql` and
   `wss://<id>.appsync-realtime-api.<region>.amazonaws.com/graphql`, where `<id>` is not the API id.
-  Floci does not serve the realtime endpoint.
 - `Fn::GetAtt` on a `GraphQLSchema`'s `Id` resolves to the same value as `Ref`. AWS refuses the
   template with `Resource type AWS::AppSync::GraphQLSchema does not support attribute {Id}`.
 - Generated ids differ in format: a function id is 7 characters on Floci and 26 on AWS.
@@ -667,7 +707,7 @@ These AWS AppSync capabilities are not yet implemented and are tracked in future
 - **VTL resolver expansion**: the `2017-02-28` version and the remaining data sources
 - **Data source adapters**: EventBridge, OpenSearch, and Bedrock connectors
 - **Guardrails** (Phase 10): query depth / complexity limits and related errors
-- **Realtime subscriptions** (Phase 11+): WebSocket real-time subscriptions
+- **Subscription invalidation**: `extensions.setSubscriptionInvalidationFilter` and `invalidateSubscriptions` are accepted without effect
 - **Caching**: API-level and per-resolver caching
 - **Merged API source management**: `AssociateMergedGraphqlApi`, `AssociateSourceGraphqlApi`, `StartSchemaMerge`, `ListTypesByAssociation`
 - **Data source introspection**: `StartDataSourceIntrospection`, `GetDataSourceIntrospection`

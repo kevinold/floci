@@ -17,13 +17,20 @@ import java.util.Map;
  *                     the type and data the resolver chose
  * @param missingHandler the module exports no such function, which the caller reads as "pass the
  *                     value through" rather than as a failure
+ * @param subscriptionFilter what the handler gave {@code extensions.setSubscriptionFilter}, or null
  */
 public record JsEvaluation(Object result,
                            Map<String, Object> stash,
                            boolean earlyReturn,
                            List<JsError> appendedErrors,
                            JsError error,
-                           boolean missingHandler) {
+                           boolean missingHandler,
+                           Object subscriptionFilter) {
+
+    public JsEvaluation(Object result, Map<String, Object> stash, boolean earlyReturn, List<JsError> appendedErrors,
+                        JsError error, boolean missingHandler) {
+        this(result, stash, earlyReturn, appendedErrors, error, missingHandler, null);
+    }
 
     public boolean failed() {
         return error != null;

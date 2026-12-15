@@ -180,6 +180,7 @@ public class AppSyncResolverExecutor {
         private Object earlyReturnValue;
         /** A VTL function return stops only that function, not the whole resolver pipeline. */
         private boolean vtlFunctionReturned;
+        private Object subscriptionFilter;
 
         private Execution(Resolver resolver, ResolverInvocation invocation) {
             this.apiId = invocation.apiId();
@@ -504,6 +505,7 @@ public class AppSyncResolverExecutor {
 
             JsEvaluation evaluation = jsRuntime.evaluate(code, handler, context(result, error));
             collect(evaluation.appendedErrors());
+            keepSubscriptionFilter(evaluation.subscriptionFilter());
             if (evaluation.missingHandler()) {
                 // Nothing here could have decided to suppress the data source error, so it stands.
                 if (error != null) {
@@ -558,6 +560,7 @@ public class AppSyncResolverExecutor {
                 throw mappingTemplateError("VTL mapping template evaluation failed: " + rootMessage(e));
             }
             collectVtl(evaluation.appendedErrors());
+            keepSubscriptionFilter(context.getExtensions().subscriptionFilter());
             if (evaluation.hasError()) {
                 VtlErrorSignal raised = evaluation.error();
                 throw resolverError(raised.getMessage(), raised.getErrorType(),
@@ -634,6 +637,12 @@ public class AppSyncResolverExecutor {
                 cause = cause.getCause();
             }
             return cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+        }
+
+        private void keepSubscriptionFilter(Object filter) {
+            if (filter != null) {
+                this.subscriptionFilter = filter;
+            }
         }
 
         private void collectVtl(List<Map<String, Object>> appended) {
@@ -722,7 +731,7 @@ public class AppSyncResolverExecutor {
         }
 
         private ResolverOutcome result(Object data) {
-            return new ResolverOutcome(data, null, errors);
+            return new ResolverOutcome(data, null, errors, subscriptionFilter);
         }
     }
 

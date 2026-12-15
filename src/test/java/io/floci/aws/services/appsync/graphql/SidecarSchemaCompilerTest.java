@@ -56,6 +56,32 @@ class SidecarSchemaCompilerTest {
     }
 
     @Test
+    void theSubscriptionTypeIsTheOneTheSchemaDefinitionNames() {
+        assertEquals("Subscription", compiler.subscriptionType("type Subscription { a: String }"));
+        assertEquals("Subscription", compiler.subscriptionType("# schema { subscription: No }\nschema { query: Query }"));
+        assertEquals("Events", compiler.subscriptionType(
+                "type Query { schema: String }\nschema {\n  query: Query, subscription : Events\n}"));
+        assertEquals("Events", compiler.subscriptionType("extend schema @a(b: {c: 1}) { subscription: Events }"));
+    }
+
+    @Test
+    void aQueryRootReplacesEverySchemaDefinition() {
+        String types = "type Query { schema(a: I = {b: 1}): String }\ntype Events { a: String }\n";
+
+        assertEquals(types + "\nschema { query: Events }\n", compiler.withQueryRoot(types, "Events"));
+        assertEquals(types + "\n\nschema { query: Events }\n", compiler.withQueryRoot(
+                types + "schema { query: Query }\nextend schema { subscription: Events }", "Events"));
+    }
+
+    @Test
+    void onlyTheOperationKeywordOfASubscriptionChanges() {
+        String document = "# subscription\n%s subscription($f: F = {subscription: \"subscription {\"}) "
+                + "{ subscription(a: $f) { ...subscription } }\nfragment subscription on Note { id }\n%s { b }";
+        assertEquals(document.formatted("query", "query"), compiler.asQuery(document.formatted("subscription", "subscription")));
+        assertEquals("mutation { a }", compiler.asQuery("mutation { a }"));
+    }
+
+    @Test
     void commaBetweenScalarKeywordAndNameIsIgnored() {
         String sdl = "scalar, AWSDateTime\ntype Query { time: AWSDateTime }";
 

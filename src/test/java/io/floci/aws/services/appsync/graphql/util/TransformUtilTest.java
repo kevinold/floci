@@ -76,37 +76,15 @@ class TransformUtilTest {
     }
 
     @Test
-    void toSubscriptionFilter_null() {
-        Map<String, Object> result = transform.toSubscriptionFilter(null);
-        assertThat(result, anEmptyMap());
+    void toSubscriptionFilter_takesOnlyAnObject() {
+        assertNull(transform.toSubscriptionFilter(null));
+        assertNull(transform.toSubscriptionFilter("{\"a\":{\"eq\":\"x\"}}"));
     }
 
     @Test
-    void toSubscriptionFilter_map() {
-        Map<String, Object> input = Map.of("filter", Map.of("field", "value"));
-        Map<String, Object> result = transform.toSubscriptionFilter(input);
-        assertThat(result, is(input));
-    }
-
-    @Test
-    void toSubscriptionFilter_jsonString() {
-        String json = "{\"filter\":{\"field\":\"value\"}}";
-        Map<String, Object> result = transform.toSubscriptionFilter(json);
-        assertThat(result, hasKey("filter"));
-    }
-
-    @Test
-    void toSubscriptionFilter_withFilterKeys() {
-        Map<String, Object> input = Map.of("filter", Map.of("field", "value"));
-        Map<String, Object> result = transform.toSubscriptionFilter(input, List.of("key1"));
-        assertThat(result, hasKey("filterKeys"));
-    }
-
-    @Test
-    void toSubscriptionFilter_withHeaderOverrides() {
-        Map<String, Object> input = Map.of("filter", Map.of("field", "value"));
-        Map<String, Object> result = transform.toSubscriptionFilter(
-                input, List.of("key1"), Map.of("header", "value"));
-        assertThat(result, hasKey("headerOverrides"));
+    void toSubscriptionFilter_leavesOutIgnoredFields() {
+        assertEquals(Map.of("filterGroup", List.of(Map.of("filters",
+                        List.of(Map.of("fieldName", "a", "operator", "eq", "value", "x"))))),
+                transform.toSubscriptionFilter(Map.of("a", Map.of("eq", "x"), "b", Map.of("eq", "y")), List.of("b")));
     }
 }

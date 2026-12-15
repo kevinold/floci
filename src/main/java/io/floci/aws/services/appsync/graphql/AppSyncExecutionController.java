@@ -18,6 +18,8 @@ import io.floci.aws.services.appsync.graphql.auth.AppSyncAuthContext;
 import io.floci.aws.services.appsync.graphql.auth.AuthMiddleware;
 import io.floci.aws.services.appsync.graphql.auth.AuthRequestInfo;
 import io.floci.aws.services.appsync.graphql.auth.SidecarFieldAuthorizationPlanner;
+import io.floci.aws.services.appsync.graphql.realtime.AppSyncSubscriptions;
+import io.floci.aws.services.appsync.graphql.realtime.MutationEvents;
 import io.floci.aws.services.appsync.graphql.resolver.AppSyncResolverError;
 import io.floci.aws.services.appsync.graphql.resolver.AppSyncResolverExecutor;
 import io.floci.aws.services.appsync.graphql.resolver.ResolverCallbackSessions;
@@ -78,6 +80,7 @@ public class AppSyncExecutionController {
     private final AppSyncResolverExecutor resolverExecutor;
     private final ResolverCallbackSessions callbackSessions;
     private final ContainerReachableEndpoint reachableEndpoint;
+    private final AppSyncSubscriptions subscriptions;
 
     @Inject
     public AppSyncExecutionController(AppSyncService appSyncService,
@@ -92,7 +95,8 @@ public class AppSyncExecutionController {
                                       RegionResolver regionResolver,
                                       AppSyncResolverExecutor resolverExecutor,
                                       ResolverCallbackSessions callbackSessions,
-                                      ContainerReachableEndpoint reachableEndpoint) {
+                                      ContainerReachableEndpoint reachableEndpoint,
+                                      AppSyncSubscriptions subscriptions) {
         this.appSyncService = appSyncService;
         this.schemaRegistry = schemaRegistry;
         this.schemaCompiler = schemaCompiler;
@@ -106,6 +110,7 @@ public class AppSyncExecutionController {
         this.resolverExecutor = resolverExecutor;
         this.callbackSessions = callbackSessions;
         this.reachableEndpoint = reachableEndpoint;
+        this.subscriptions = subscriptions;
     }
 
     /**
@@ -176,8 +181,8 @@ public class AppSyncExecutionController {
                 Map<String, String> scalars = schemaCompiler.scalarKindMapping();
                 PlanResult plan = sidecarClient.plan(preparedSdl, scalars, parsed.query(), parsed.operationName());
                 if ("SUBSCRIPTION".equals(plan.operationType())) {
-                    // Real AppSync serves subscriptions over its separate realtime endpoint, not
-                    // this plain-HTTP one; graphql-java itself has no opinion on that, so Floci
+                    // AppSync serves subscriptions over its realtime endpoint, not this plain-HTTP one:
+                    // see AppSyncRealtimeHandler. graphql-java itself has no opinion on that, so Floci
                     // rejects it before ever calling /v1/execute.
                     return Response.ok(errorFormatter.format(operationNotSupported())).type(MediaType.APPLICATION_JSON).build();
                 }
@@ -232,13 +237,20 @@ public class AppSyncExecutionController {
             return sidecarClient.execute(preparedSdl, scalars, parsed.query(), parsed.variables(),
                     parsed.operationName(), denyFields);
         }
-        try (ResolverCallbackSessions.Session session =
-                     callbackSessions.open(apiId, authContext.identity(), authContext.authType(),
-                             authContext.accountId(), authContext.region())) {
+        MutationEvents events = "MUTATION".equals(plan.operationType()) && subscriptions.hasSubscribers(apiId)
+                ? new MutationEvents() : null;
+        try (ResolverCallbackSessions.Session session = events == null
+                ? callbackSessions.open(apiId, authContext.identity(), authContext.authType(),
+                        authContext.accountId(), authContext.region())
+                : callbackSessions.open(apiId, authContext.identity(), authContext.authType(),
+                        authContext.accountId(), authContext.region(), events)) {
             ResolveSpec resolve = new ResolveSpec(reachableEndpoint.baseUrl() + "/_floci/appsync/resolve",
                     session.token(), callbacks.fields(), callbacks.maxBatch());
             Map<String, Object> result = sidecarClient.execute(preparedSdl, scalars, parsed.query(),
                     parsed.variables(), parsed.operationName(), denyFields, resolve);
+            if (events != null) {
+                subscriptions.publish(apiId, events.events(denyFields));
+            }
             return withAppendedErrors(result, session.appendedErrors());
         }
     }

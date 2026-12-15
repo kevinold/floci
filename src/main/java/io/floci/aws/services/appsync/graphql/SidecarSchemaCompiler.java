@@ -58,6 +58,9 @@ public class SidecarSchemaCompiler {
             Map.entry("AWSByte", "base64"));
 
     private static final Pattern DIRECTIVE_USE = Pattern.compile("@(\\w+)");
+    private static final Pattern SCHEMA_DEFINITION = Pattern.compile("\\b(?:extend\\s+)?schema\\b[^{}]*\\{\\s*}");
+    private static final Pattern SUBSCRIPTION_ROOT = Pattern.compile("\\bsubscription\\s*:\\s*(\\w+)");
+    private static final Pattern SUBSCRIPTION_OPERATION = Pattern.compile("(?:^|})[\\s,]*(subscription)\\b");
 
     private final GraphqlSidecarClient sidecarClient;
 
@@ -96,6 +99,63 @@ public class SidecarSchemaCompiler {
         }
         sb.append('\n').append(sdl);
         return sb.toString();
+    }
+
+    /** The name of the subscription root type: what the schema definition says, or GraphQL's default. */
+    public String subscriptionType(String sdl) {
+        String clean = stripIgnoredTokens(sdl);
+        Matcher definition = SCHEMA_DEFINITION.matcher(topLevelOnly(clean));
+        while (definition.find()) {
+            Matcher root = SUBSCRIPTION_ROOT.matcher(clean.substring(definition.start(), definition.end()));
+            if (root.find()) {
+                return root.group(1);
+            }
+        }
+        return "Subscription";
+    }
+
+    /**
+     * The schema with {@code typeName} as its query root. The sidecar executes queries and mutations only, so a
+     * subscription runs as {@link #asQuery a query} on this: once when it starts and once for each event.
+     */
+    public String withQueryRoot(String sdl, String typeName) {
+        Matcher definition = SCHEMA_DEFINITION.matcher(topLevelOnly(stripIgnoredTokens(sdl)));
+        StringBuilder rooted = new StringBuilder(sdl.length());
+        int copied = 0;
+        while (definition.find()) {
+            rooted.append(sdl, copied, definition.start());
+            copied = definition.end();
+        }
+        return rooted.append(sdl, copied, sdl.length()).append("\nschema { query: ").append(typeName).append(" }\n").toString();
+    }
+
+    /** The document with its subscription operations as queries. */
+    public String asQuery(String document) {
+        Matcher operation = SUBSCRIPTION_OPERATION.matcher(topLevelOnly(stripIgnoredTokens(document)));
+        StringBuilder query = new StringBuilder(document.length());
+        int copied = 0;
+        while (operation.find()) {
+            query.append(document, copied, operation.start(1)).append("query");
+            copied = operation.end(1);
+        }
+        return query.append(document, copied, document.length()).toString();
+    }
+
+    /** Blanks everything inside braces, parentheses and brackets, keeping every position. */
+    private static String topLevelOnly(String clean) {
+        StringBuilder top = new StringBuilder(clean.length());
+        int depth = 0;
+        for (int i = 0; i < clean.length(); i++) {
+            char current = clean.charAt(i);
+            if (current == '}' || current == ')' || current == ']') {
+                depth--;
+            }
+            top.append(depth == 0 ? current : ' ');
+            if (current == '{' || current == '(' || current == '[') {
+                depth++;
+            }
+        }
+        return top.toString();
     }
 
     private void validateNoUnknownDirectives(String sdl) {

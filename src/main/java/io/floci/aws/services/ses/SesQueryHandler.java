@@ -1467,6 +1467,11 @@ public class SesQueryHandler {
         INTERNAL_EVENT_TYPE_TO_V1 = Map.copyOf(reverse);
     }
 
+    /** The stored form of a V1 event type name; a name that is not one comes back as it is, for the service to check. */
+    public static String internalEventType(String name) {
+        return name == null ? null : V1_EVENT_TYPE_TO_INTERNAL.getOrDefault(name, name);
+    }
+
     /**
      * Parse a V1 SES Query {@code EventDestination.*} parameter group into an
      * {@link EventDestination}. V1 wire names use uppercase {@code ARN} / {@code NS}
@@ -1482,7 +1487,7 @@ public class SesQueryHandler {
         List<String> rawTypes = extractMembers(params, prefix + ".MatchingEventTypes");
         List<String> normalizedTypes = new ArrayList<>(rawTypes.size());
         for (String t : rawTypes) {
-            normalizedTypes.add(V1_EVENT_TYPE_TO_INTERNAL.getOrDefault(t, t));
+            normalizedTypes.add(internalEventType(t));
         }
         dest.setMatchingEventTypes(normalizedTypes);
 

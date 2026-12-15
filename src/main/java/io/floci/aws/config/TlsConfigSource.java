@@ -85,6 +85,7 @@ public class TlsConfigSource implements ConfigSource {
                 "*.execute-api.localhost.floci.io",
                 "*.execute-api.localhost.localstack.cloud",
                 "*.cloudfront.localhost.floci.io", "*.cloudfront.localhost",
+                "*.s3.localhost.floci.io", "*.s3.localhost",
                 "*.emrappui.localhost.floci.io", "*.emrappui.localhost",
                 "*.emr-trino.localhost.floci.io", "*.emr-trino.localhost",
                 "*.emr-presto.localhost.floci.io", "*.emr-presto.localhost",

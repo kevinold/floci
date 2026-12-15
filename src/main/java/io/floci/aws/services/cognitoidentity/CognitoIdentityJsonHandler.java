@@ -30,11 +30,15 @@ import java.util.Map;
 public class CognitoIdentityJsonHandler {
 
     private final CognitoIdentityService cognitoIdentityService;
+    private final IdentityCredentialsService identityCredentialsService;
     private final ObjectMapper objectMapper;
 
     @Inject
-    public CognitoIdentityJsonHandler(CognitoIdentityService cognitoIdentityService, ObjectMapper objectMapper) {
+    public CognitoIdentityJsonHandler(CognitoIdentityService cognitoIdentityService,
+                                      IdentityCredentialsService identityCredentialsService,
+                                      ObjectMapper objectMapper) {
         this.cognitoIdentityService = cognitoIdentityService;
+        this.identityCredentialsService = identityCredentialsService;
         this.objectMapper = objectMapper;
     }
 
@@ -130,6 +134,23 @@ public class CognitoIdentityJsonHandler {
                 yield Response.ok(response).build();
             }
 
+            case "GetCredentialsForIdentity" -> {
+                IdentityCredentialsService.IdentityCredentials issued = identityCredentialsService.issue(
+                        text(request, "IdentityId"), strictStringMap(request.get("Logins"), "Logins"),
+                        text(request, "CustomRoleArn"), region);
+                ObjectNode response = objectMapper.createObjectNode();
+                response.put("IdentityId", issued.identityId());
+                ObjectNode credentials = response.putObject("Credentials");
+                credentials.put("AccessKeyId", issued.accessKeyId());
+                credentials.put("SecretKey", issued.secretKey());
+                credentials.put("SessionToken", issued.sessionToken());
+                credentials.put("Expiration", issued.expiration().getEpochSecond());
+                yield Response.ok(response).build();
+            }
+
+            case "GetOpenIdToken" -> openIdToken(cognitoIdentityService.getOpenIdToken(
+                    text(request, "IdentityId"), strictStringMap(request.get("Logins"), "Logins"), region));
+
             case "GetOpenIdTokenForDeveloperIdentity" -> {
                 CognitoIdentityService.DeveloperOpenIdToken result =
                         cognitoIdentityService.getOpenIdTokenForDeveloperIdentity(
@@ -139,15 +160,19 @@ public class CognitoIdentityJsonHandler {
                                 strictStringMap(request.get("PrincipalTags"), "PrincipalTags"),
                                 longValue(request, "TokenDuration"),
                                 region);
-                ObjectNode response = objectMapper.createObjectNode();
-                response.put("IdentityId", result.identityId());
-                response.put("Token", result.token());
-                yield Response.ok(response).build();
+                yield openIdToken(result);
             }
 
             default -> throw new AwsException("UnknownOperationException",
                     "Operation " + action + " is not supported by floci", 400);
         };
+    }
+
+    private Response openIdToken(CognitoIdentityService.DeveloperOpenIdToken result) {
+        ObjectNode response = objectMapper.createObjectNode();
+        response.put("IdentityId", result.identityId());
+        response.put("Token", result.token());
+        return Response.ok(response).build();
     }
 
     private IdentityPool parsePool(JsonNode request) {

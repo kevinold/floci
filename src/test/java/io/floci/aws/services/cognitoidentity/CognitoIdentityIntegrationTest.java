@@ -29,6 +29,7 @@ import static org.hamcrest.Matchers.emptyIterable;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -665,7 +666,7 @@ class CognitoIdentityIntegrationTest {
     @Test
     @Order(15)
     void unimplementedOperationReturnsUnknownOperation() {
-        action("GetCredentialsForIdentity")
+        action("DescribeIdentity")
             .body("{\"IdentityId\": \"us-east-1:00000000-0000-0000-0000-000000000000\"}")
         .when()
             .post("/")
@@ -847,6 +848,154 @@ class CognitoIdentityIntegrationTest {
         getId(identityPool(provider, "anotherappclient", false), provider, live).statusCode(400)
                 .body("__type", equalTo("NotAuthorizedException"))
                 .body("message", equalTo("Token is not from a supported provider of this identity pool."));
+    }
+
+    @Test
+    @Order(21)
+    void getCredentialsForIdentityGivesAGuestASessionOfThePoolsRole() {
+        String poolId = guestPool("guest credentials", false);
+        setGuestRole(poolId, "cognito-guest");
+        String guest = guestId(poolId);
+
+        ValidatableResponse issued = action("GetCredentialsForIdentity")
+            .body("{\"IdentityId\": \"" + guest + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .body("IdentityId", equalTo(guest))
+            .body("Credentials.SecretKey", matchesPattern(".{40}"))
+            .body("Credentials.Expiration", instanceOf(Number.class));
+        String accessKeyId = issued.extract().path("Credentials.AccessKeyId");
+        String sessionToken = issued.extract().path("Credentials.SessionToken");
+
+        given()
+            .header("Authorization", "AWS4-HMAC-SHA256 Credential=" + accessKeyId
+                    + "/20260101/us-east-1/sts/aws4_request, SignedHeaders=host, Signature=0")
+            .header("X-Amz-Security-Token", sessionToken)
+            .formParam("Action", "GetCallerIdentity")
+            .formParam("Version", "2011-06-15")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .body("GetCallerIdentityResponse.GetCallerIdentityResult.Arn", equalTo(
+                    "arn:aws:sts::000000000000:assumed-role/cognito-guest/CognitoIdentityCredentials"));
+
+        // The role trusts the first pool only.
+        String otherPool = guestPool("guest credentials elsewhere", false);
+        action("SetIdentityPoolRoles")
+            .body("""
+                {"IdentityPoolId": "%s",
+                 "Roles": {"unauthenticated": "arn:aws:iam::000000000000:role/cognito-guest"}}
+                """.formatted(otherPool))
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200);
+        action("GetCredentialsForIdentity")
+            .body("{\"IdentityId\": \"" + guestId(otherPool) + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(400)
+            .body("__type", equalTo("InvalidIdentityPoolConfigurationException"));
+    }
+
+    @Test
+    @Order(22)
+    void getOpenIdTokenServesOnlyAPoolWithTheClassicFlow() {
+        String poolId = guestPool("classic", true);
+        String guest = guestId(poolId);
+        String token = action("GetOpenIdToken")
+            .body("{\"IdentityId\": \"" + guest + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .body("IdentityId", equalTo(guest))
+            .extract().path("Token");
+
+        JsonNode claims = new ObjectMapper().readTree(Base64Url.decode(token.split("\\.")[1]));
+        assertEquals(guest, claims.path("sub").asString());
+        assertEquals(poolId, claims.path("aud").asString());
+        assertEquals("[\"unauthenticated\"]", claims.path("amr").toString());
+        assertEquals(600, claims.path("exp").asLong() - claims.path("iat").asLong());
+
+        action("GetOpenIdToken")
+            .body("{\"IdentityId\": \"" + guestId(guestPool("enhanced only", false)) + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(400)
+            .body("__type", equalTo("InvalidParameterException"));
+
+        action("SetIdentityPoolRoles")
+            .body("""
+                {"IdentityPoolId": "%s", "Roles": {"unauthenticated": "arn:aws:iam::000000000000:role/any"},
+                 "RoleMappings": {"login.example.com": {"Type": "Token", "AmbiguousRoleResolution": "Deny"}}}
+                """.formatted(poolId))
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200);
+        action("GetOpenIdToken")
+            .body("{\"IdentityId\": \"" + guest + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(400)
+            .body("message", equalTo(
+                    "Basic (classic) flow is not supported with RoleMappings, please use enhanced flow."));
+    }
+
+    private static String guestPool(String name, boolean classicFlow) {
+        return action("CreateIdentityPool")
+            .body("""
+                {"IdentityPoolName": "%s", "AllowUnauthenticatedIdentities": true, "AllowClassicFlow": %s}
+                """.formatted(name, classicFlow))
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .extract().path("IdentityPoolId");
+    }
+
+    private static String guestId(String poolId) {
+        return action("GetId")
+            .body("{\"IdentityPoolId\": \"" + poolId + "\"}")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200)
+            .extract().path("IdentityId");
+    }
+
+    private static void setGuestRole(String poolId, String roleName) {
+        given()
+            .formParam("Action", "CreateRole")
+            .formParam("Version", "2010-05-08")
+            .formParam("RoleName", roleName)
+            .formParam("AssumeRolePolicyDocument", """
+                {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
+                  "Principal": {"Federated": "cognito-identity.amazonaws.com"},
+                  "Action": "sts:AssumeRoleWithWebIdentity",
+                  "Condition": {"StringEquals": {"cognito-identity.amazonaws.com:aud": "%s"},
+                    "ForAnyValue:StringLike": {"cognito-identity.amazonaws.com:amr": "unauthenticated"}}}]}
+                """.formatted(poolId))
+            .header("Authorization", "AWS4-HMAC-SHA256 Credential=test/20260101/us-east-1/iam/aws4_request")
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200);
+        action("SetIdentityPoolRoles")
+            .body("""
+                {"IdentityPoolId": "%s", "Roles": {"unauthenticated": "arn:aws:iam::000000000000:role/%s"}}
+                """.formatted(poolId, roleName))
+        .when()
+            .post("/")
+        .then()
+            .statusCode(200);
     }
 
     private static String identityPool(String provider, String clientId, boolean serverSideTokenCheck) {

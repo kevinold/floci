@@ -5,8 +5,8 @@
 
 Cognito Identity is the federated identity pool API, distinct from the Cognito user pool
 API (`cognito-idp`, documented in [Cognito](cognito.md)). Floci emulates the identity pool
-management plane, identity ids (`GetId`) and developer-authenticated OpenID token issuance
-(`GetOpenIdTokenForDeveloperIdentity`).
+management plane, identity ids (`GetId`), credentials (`GetCredentialsForIdentity`) and OpenID
+tokens (`GetOpenIdToken`, `GetOpenIdTokenForDeveloperIdentity`).
 
 ## Supported Actions
 
@@ -26,6 +26,8 @@ management plane, identity ids (`GetId`) and developer-authenticated OpenID toke
 | `SetPrincipalTagAttributeMap` | Map principal tags to user attributes for one provider |
 | `GetPrincipalTagAttributeMap` | Read a provider's principal tag attribute map |
 | `GetId` | Resolve or mint the identity id for a set of logins, or a new unauthenticated identity, linking the logins presented together |
+| `GetCredentialsForIdentity` | Choose an identity's role and return an hour of its credentials |
+| `GetOpenIdToken` | Return a 10-minute OpenID token for an identity of a pool with the classic flow |
 | `GetOpenIdTokenForDeveloperIdentity` | Mint or reuse an identity id and return an RS512-signed OIDC JWT for a developer identity |
 <!-- floci:actions:end -->
 
@@ -56,8 +58,7 @@ parties can fetch the AWS-shaped OIDC discovery document and public signing keys
 `GetId` returns the identity the logins resolve to, linking any login presented with it
 that no identity holds yet, or mints a `{region}:{uuid}` identity holding them all. With no
 login it mints a new unauthenticated identity on every call, and only in a pool with
-`AllowUnauthenticatedIdentities`; Floci keeps no record of those, as it serves no read of
-identities. It refuses, with AWS's codes and messages, and before linking anything:
+`AllowUnauthenticatedIdentities`. It refuses, with AWS's codes and messages, and before linking anything:
 
 - an empty or oversized provider name or login token (`ValidationException`);
 - a login of the pool's developer provider (`InvalidParameterException`): its users sign in
@@ -86,18 +87,37 @@ or Twitter access token or a SAML assertion, stands for its user by the token it
 does not ask the provider whom it belongs to: the same token resolves to the same identity, and
 a new token to a new one.
 
+`GetCredentialsForIdentity` serves the enhanced flow. It checks the logins as `GetId` does, chooses
+the role, has the role's trust policy read with the `aud`, `sub` and `amr` keys of
+`cognito-identity.amazonaws.com`, and returns one hour of a session named
+`CognitoIdentityCredentials` that every other service accepts. The role is:
+
+- for a guest, the pool's `unauthenticated` role, limited by the scope-down policy AWS documents
+  (read where [IAM enforcement](iam.md) is on);
+- for a login with a `Token` role mapping, `CustomRoleArn` when the token's `cognito:roles` lists
+  it, or else the token's `cognito:preferred_role`;
+- for a login with a `Rules` role mapping, that of the first rule its claims match, or
+  `CustomRoleArn` when a matching rule names it;
+- otherwise the pool's `authenticated` role, unless the mapping's `AmbiguousRoleResolution` is
+  `Deny`.
+
+A pool with no role for the identity, or one whose trust policy does not let it in, answers
+`InvalidIdentityPoolConfigurationException`. A developer's users sign in with the token of
+`GetOpenIdTokenForDeveloperIdentity`, under the host of its `iss`.
+
+`GetOpenIdToken` serves the basic (classic) flow with a token of 10 minutes, and only in a pool with
+`AllowClassicFlow` and no role mappings.
+
+Both take an identity by its id alone, so Floci keeps the ids of guests. A guest presented with a
+login keeps its id, unless the login already has an identity, whose id is then the one returned.
+Principal tag attribute maps are stored, and not applied to the credentials.
+
 ## Not implemented
 
-The remaining identity and credential-vending operations are absent and return
-`UnknownOperationException`:
+The remaining identity operations are absent and return `UnknownOperationException`:
 
-`GetCredentialsForIdentity`, `GetOpenIdToken`,
 `DescribeIdentity`, `ListIdentities`, `DeleteIdentities`, `UnlinkIdentity`,
 `UnlinkDeveloperIdentity`, `LookupDeveloperIdentity`, `MergeDeveloperIdentities`.
-
-`GetCredentialsForIdentity` and `GetOpenIdToken` mint real STS session credentials and signed
-OIDC tokens against a pool's configured providers, so an identity id from `GetId` cannot be
-exchanged for either yet.
 
 ## Configuration
 

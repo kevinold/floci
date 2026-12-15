@@ -6,8 +6,10 @@ import tools.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A Cognito federated identity pool.
@@ -39,6 +41,7 @@ public class IdentityPool {
     private JsonNode roleMappings;
     private Map<String, PrincipalTagAttributeMap> principalTagAttributeMaps = new LinkedHashMap<>();
     private Map<String, String> developerIdentities = new LinkedHashMap<>();
+    private Set<String> unauthenticatedIdentities = new LinkedHashSet<>();
     private String signingKeyId;
     private String signingPublicKey;
     private String signingPrivateKey;
@@ -177,6 +180,15 @@ public class IdentityPool {
 
     public void setDeveloperIdentities(Map<String, String> developerIdentities) {
         this.developerIdentities = developerIdentities;
+    }
+
+    /** The identity ids {@code GetId} gave without a login. */
+    public Set<String> getUnauthenticatedIdentities() {
+        return unauthenticatedIdentities;
+    }
+
+    public void setUnauthenticatedIdentities(Set<String> unauthenticatedIdentities) {
+        this.unauthenticatedIdentities = unauthenticatedIdentities;
     }
 
     public String getSigningKeyId() {

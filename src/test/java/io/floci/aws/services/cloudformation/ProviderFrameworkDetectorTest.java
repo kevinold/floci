@@ -58,6 +58,16 @@ class ProviderFrameworkDetectorTest {
         assertTrue(detector.isProviderFrameworkOnEvent(SERVICE_TOKEN, REGION));
     }
 
+    /** A provider whose own code is bundled into the framework handlers names no user functions, only the waiter. */
+    @Test
+    void theWaiterAloneMeansProviderFramework() {
+        stubEnvironment(Map.of(
+                "WAITER_STATE_MACHINE_ARN", "arn:aws:states:us-east-1:000000000000:stateMachine:waiter"));
+
+        assertTrue(detector.isProviderFrameworkOnEvent(SERVICE_TOKEN, REGION));
+        assertEquals(Duration.ofMinutes(3), detector.responseTimeout(SERVICE_TOKEN, REGION, SYNCHRONOUS));
+    }
+
     @Test
     void onEventOnlyProviderIsNotProviderFramework() {
         stubEnvironment(Map.of(

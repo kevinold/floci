@@ -1,38 +1,29 @@
 package io.floci.aws.services.appsync.graphql.util;
 
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public class MapUtil {
 
     public Map<String, Object> copyAndRetainAllKeys(Map<String, Object> map, List<?> keys) {
-        if (map == null || keys == null) {
-            return map != null ? new LinkedHashMap<>(map) : new LinkedHashMap<>();
+        Map<String, Object> copy = copy(map);
+        if (keys != null) {
+            copy.keySet().retainAll(new HashSet<>(keys));
         }
-        Set<Object> keySet = new HashSet<>(keys);
-        return map.entrySet().stream()
-                .filter(entry -> keySet.contains(entry.getKey()))
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (a, b) -> a,
-                        LinkedHashMap::new));
+        return copy;
     }
 
     public Map<String, Object> copyAndRemoveAllKeys(Map<String, Object> map, List<?> keys) {
-        if (map == null) {
-            return new LinkedHashMap<>();
+        Map<String, Object> copy = copy(map);
+        if (keys != null) {
+            copy.keySet().removeAll(new HashSet<>(keys));
         }
-        if (keys == null) {
-            return new LinkedHashMap<>(map);
-        }
-        Set<Object> keySet = new HashSet<>(keys);
-        return map.entrySet().stream()
-                .filter(entry -> !keySet.contains(entry.getKey()))
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue,
-                        (a, b) -> a,
-                        LinkedHashMap::new));
+        return copy;
+    }
+
+    private static Map<String, Object> copy(Map<String, Object> map) {
+        return map != null ? new LinkedHashMap<>(map) : new LinkedHashMap<>();
     }
 }

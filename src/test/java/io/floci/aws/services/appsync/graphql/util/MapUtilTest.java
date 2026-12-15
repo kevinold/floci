@@ -27,6 +27,23 @@ class MapUtilTest {
     }
 
     @Test
+    void bothHelpersKeepKeysWhoseValueIsNull() {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("a", null);
+        map.put("b", 2);
+        map.put("c", null);
+
+        Map<String, Object> retained = mapUtil.copyAndRetainAllKeys(map, List.of("a", "b"));
+        assertEquals(List.of("a", "b"), List.copyOf(retained.keySet()));
+        assertNull(retained.get("a"));
+
+        Map<String, Object> remaining = mapUtil.copyAndRemoveAllKeys(map, List.of("a"));
+        assertEquals(List.of("b", "c"), List.copyOf(remaining.keySet()));
+        assertNull(remaining.get("c"));
+        assertEquals(3, map.size());
+    }
+
+    @Test
     void copyAndRetainAllKeys_noOverlap() {
         Map<String, Object> map = Map.of("a", 1, "b", 2);
         Map<String, Object> result = mapUtil.copyAndRetainAllKeys(map, List.of("x", "y"));

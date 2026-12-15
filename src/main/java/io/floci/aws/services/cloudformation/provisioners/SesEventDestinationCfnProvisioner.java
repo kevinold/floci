@@ -5,6 +5,7 @@ import io.floci.aws.core.common.JacksonConfig;
 import io.floci.aws.core.common.JsonNodes;
 import io.floci.aws.services.cloudformation.model.StackResource;
 import io.floci.aws.services.ses.SesConfigurationSetService;
+import io.floci.aws.services.ses.SesQueryHandler;
 import io.floci.aws.services.ses.model.EventDestination;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -126,6 +127,11 @@ public class SesEventDestinationCfnProvisioner implements CfnResourceProvisioner
         try {
             EventDestination destination = MAPPER.treeToValue(normalized, EventDestination.class);
             destination.setName(name);
+            // A template spells the event types as the V1 API does (bounce, renderingFailure).
+            if (destination.getMatchingEventTypes() != null) {
+                destination.setMatchingEventTypes(destination.getMatchingEventTypes().stream()
+                        .map(SesQueryHandler::internalEventType).toList());
+            }
             return destination;
         } catch (JacksonException failure) {
             throw invalid("Invalid EventDestination: " + failure.getOriginalMessage());

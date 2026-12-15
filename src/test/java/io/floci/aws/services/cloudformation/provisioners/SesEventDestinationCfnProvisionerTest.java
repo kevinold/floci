@@ -7,6 +7,7 @@ import io.floci.aws.services.cloudformation.model.StackResource;
 import io.floci.aws.services.ses.SesConfigurationSetService;
 import io.floci.aws.services.ses.model.EventDestination;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -84,6 +85,21 @@ class SesEventDestinationCfnProvisionerTest {
 
         verify(configurationSets).deleteEventDestination("second", "shared", REGION);
         verify(configurationSets, never()).deleteEventDestination("first", "shared", REGION);
+    }
+
+    @Test
+    void eventTypesAreTakenInTheirCloudFormationSpelling() {
+        ObjectNode props = properties("first", "events", true);
+        props.withObject("EventDestination").putArray("MatchingEventTypes")
+                .add("bounce").add("renderingFailure").add("deliveryDelay").add("CLICK").add("unknown");
+
+        provisioner.provision(resource(), props, context(null));
+
+        ArgumentCaptor<EventDestination> created = ArgumentCaptor.forClass(EventDestination.class);
+        verify(configurationSets).createEventDestination(eq("first"), eq("events"), created.capture(),
+                eq(ACCOUNT), eq(REGION), eq(true));
+        assertEquals(List.of("BOUNCE", "RENDERING_FAILURE", "DELIVERY_DELAY", "CLICK", "unknown"),
+                created.getValue().getMatchingEventTypes());
     }
 
     @Test

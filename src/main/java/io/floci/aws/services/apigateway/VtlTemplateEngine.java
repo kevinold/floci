@@ -348,9 +348,10 @@ public class VtlTemplateEngine {
             this.values = values != null ? values : Map.of();
         }
 
+        /** Empty for a parameter the request does not have: a template tests for that with {@code == ""}. */
         @Override
         public String get(Object key) {
-            return values.get(key);
+            return values.getOrDefault(key, "");
         }
 
         @Override

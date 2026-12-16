@@ -67,6 +67,8 @@ public class LambdaCfnProvisioner implements CfnResourceProvisioner {
     private static final int LAMBDA_DEFAULT_MEMORY_MB = 128;
     private static final int LAMBDA_DEFAULT_EPHEMERAL_STORAGE_MB = 512;
     private static final String LAMBDA_DEFAULT_TRACING_MODE = "PassThrough";
+    private static final List<String> LAMBDA_DEFAULT_ARCHITECTURES = List.of("x86_64");
+    private static final List<String> IMAGE_CONFIG_MEMBERS = List.of("Command", "EntryPoint", "WorkingDirectory");
 
     private final LambdaService lambdaService;
     private final LambdaLayerService lambdaLayerService;
@@ -258,6 +260,9 @@ public class LambdaCfnProvisioner implements CfnResourceProvisioner {
         configRequest.put("KMSKeyArn", ctx.resolveOptional(props, "KMSKeyArn"));
         configRequest.put("Environment", Map.of("Variables", resolveLambdaEnvironment(types, props)));
         putStringListIfPresent(configRequest, types, props, "Architectures");
+        if (!configRequest.containsKey("Architectures") && ctx.previouslyDeclared("Architectures")) {
+            configRequest.put("Architectures", LAMBDA_DEFAULT_ARCHITECTURES);
+        }
         configRequest.put("Layers", resolveStringListOrEmpty(types, FUNCTION, props, "Layers"));
         configRequest.put("EphemeralStorage", resolveMapOrDefault(types, props, "EphemeralStorage",
                 Map.of("Size", LAMBDA_DEFAULT_EPHEMERAL_STORAGE_MB)));
@@ -271,6 +276,15 @@ public class LambdaCfnProvisioner implements CfnResourceProvisioner {
         configRequest.put("LoggingConfig", resolveMapOrDefault(types, props, "LoggingConfig", Map.of()));
         configRequest.put("FileSystemConfigs", resolveObjectListOrEmpty(types, props, "FileSystemConfigs"));
         putResolvedMapIfPresent(configRequest, types, props, "ImageConfig");
+        if (configRequest.containsKey("ImageConfig") || ctx.previouslyDeclared("ImageConfig")) {
+            // Every member, as UpdateFunctionConfiguration keeps one that the request leaves out.
+            Map<String, Object> imageConfig = new HashMap<>();
+            IMAGE_CONFIG_MEMBERS.forEach(member -> imageConfig.put(member, null));
+            if (configRequest.get("ImageConfig") instanceof Map<?, ?> declared) {
+                declared.forEach((member, value) -> imageConfig.put(String.valueOf(member), value));
+            }
+            configRequest.put("ImageConfig", imageConfig);
+        }
         if (durableConfig != null) {
             configRequest.put("DurableConfig", durableConfig);
         }

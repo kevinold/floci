@@ -4277,7 +4277,9 @@ public class CloudFormationService implements ResourceProvider {
         JsonNode[] compared = deployment.comparedProperties().get(id);
         PropertyChanges changes = PropertyChanges.between(type, true, attempted, props,
                 compared == null ? null : compared[1], compared == null ? null : compared[0], false);
-        StackResource result = dispatcher.provisionPreviousProperties(previous, props.isMissingNode() ? null : props,
+        // The resource as the update left it: a provisioner compares with the attributes it recorded, and
+        // the previous ones already hold what the previous properties ask for.
+        StackResource result = dispatcher.provisionPreviousProperties(resource, props.isMissingNode() ? null : props,
                 prior.engine(), region, ownerAccount(stack), stack.getStackName(),
                 event -> addEvent(stack, id, event.getPhysicalResourceId(), type,
                         event.getResourceStatus(), event.getResourceStatusReason()),

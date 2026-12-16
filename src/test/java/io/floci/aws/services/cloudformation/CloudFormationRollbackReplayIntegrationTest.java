@@ -8,6 +8,7 @@ import io.floci.aws.testing.CfnRequests;
 import io.floci.aws.testing.CfnStackWaits;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.mockito.InjectSpy;
+import io.restassured.path.json.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -15,7 +16,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.cloudformation.CloudFormationClient;
+import software.amazon.awssdk.services.iam.IamClient;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -219,6 +226,30 @@ class CloudFormationRollbackReplayIntegrationTest {
                   "SecurityHeadersConfig": {"ContentTypeOptions": {"Override": %s}}%s
                 }}""";
 
+        String function = """
+                {"Runtime": "nodejs22.x", "Handler": "index.handler", "Role": "arn:aws:iam::000000000000:role/r",
+                 "Code": {"ZipFile": "exports.handler = async () => '%s';"}%s}""";
+        String functionResource = """
+                , "Fn": {"Type": "AWS::Lambda::Function", "Properties": %s}
+                """.formatted(function.formatted("target", ""));
+        String permission = """
+                {"FunctionName": {"Ref": "Fn"}, "Action": "lambda:InvokeFunction", "Principal": "%s"%s}""";
+        String policy = """
+                {"PolicyName": {"Ref": "AWS::StackName"}, "Roles": [{"Ref": "First"}%s], "PolicyDocument": {
+                  "Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "%s", "Resource": "*"}]}}""";
+        String role = """
+                , "%s": {"Type": "AWS::IAM::Role", "Properties": {
+                  "RoleName": {"Fn::Sub": "${AWS::StackName}-%s"}, "AssumeRolePolicyDocument": {
+                    "Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "sts:AssumeRole",
+                      "Principal": {"Service": "lambda.amazonaws.com"}}]}}}
+                """;
+        String schema = """
+                {"ApiId": {"Fn::GetAtt": ["Api", "ApiId"]}, "Definition": "type Query { before: String %s }"}""";
+        String api = """
+                , "Api": {"Type": "AWS::AppSync::GraphQLApi", "Properties": {
+                  "Name": {"Ref": "AWS::StackName"}, "AuthenticationType": "API_KEY"}}
+                """;
+
         String addedComment = ", \"Comment\": \"added\"";
         return Stream.of(
                 Arguments.of("AWS::CloudFront::CachePolicy",
@@ -248,7 +279,65 @@ class CloudFormationRollbackReplayIntegrationTest {
                 Arguments.of("AWS::CloudFront::ResponseHeadersPolicy",
                         responseHeadersPolicy.formatted(true, ""),
                         responseHeadersPolicy.formatted(false, addedComment),
-                        "", cloudFrontConfiguration("response-headers-policy", "ResponseHeadersPolicyConfig"), "added"));
+                        "", cloudFrontConfiguration("response-headers-policy", "ResponseHeadersPolicyConfig"), "added"),
+                Arguments.of("AWS::Lambda::Function",
+                        function.formatted("before", ""),
+                        function.formatted("after", """
+                                , "Description": "added", "MemorySize": 256, "Timeout": 30, "Architectures": ["arm64"],
+                                "Environment": {"Variables": {"STAGE": "new"}}, "RecursiveLoop": "Allow",
+                                "ReservedConcurrentExecutions": 5, "Tags": [{"Key": "team", "Value": "new"}]"""),
+                        "", functionConfiguration(), "added"),
+                Arguments.of("AWS::Lambda::Permission",
+                        permission.formatted("events.amazonaws.com", ""),
+                        permission.formatted("s3.amazonaws.com", ", \"SourceAccount\": \"000000000000\""),
+                        functionResource, functionPolicy(), "SourceAccount"),
+                Arguments.of("AWS::IAM::Policy",
+                        policy.formatted("", "s3:GetObject"),
+                        policy.formatted(", {\"Ref\": \"Second\"}", "s3:PutObject"),
+                        role.formatted("First", "first") + role.formatted("Second", "second"),
+                        rolePolicies(), "PutObject"),
+                Arguments.of("AWS::AppSync::GraphQLSchema",
+                        schema.formatted(""), schema.formatted("added: String"), api, graphqlSchema(), "added"));
+    }
+
+    /** What GetFunction and GetFunctionRecursionConfig report, without what every update changes. */
+    private static Function<String, Object> functionConfiguration() {
+        return name -> {
+            JsonPath function = given().get("/2015-03-31/functions/" + name)
+                    .then().statusCode(200).extract().jsonPath();
+            Map<String, Object> result = new TreeMap<>(function.<String, Object>getMap("Configuration"));
+            result.keySet().removeAll(Set.of("LastModified", "RevisionId"));
+            result.put("Tags", String.valueOf(function.<Object>get("Tags")));
+            result.put("Concurrency", String.valueOf(function.<Object>get("Concurrency")));
+            result.put("RecursiveLoop", given().get("/2024-08-31/functions/" + name + "/recursion-config")
+                    .then().statusCode(200).extract().path("RecursiveLoop"));
+            return result;
+        };
+    }
+
+    private static Function<String, String> functionPolicy() {
+        return permissionId -> given()
+                .get("/2015-03-31/functions/" + permissionId.substring(0, permissionId.indexOf('|')) + "/policy")
+                .then().statusCode(200).extract().path("Policy");
+    }
+
+    /** The inline policy on each of the two roles; the second has it only while the update is in place. */
+    private static Function<String, Object> rolePolicies() {
+        return policyName -> {
+            try (IamClient iam = AwsTestClients.create(IamClient.builder(), "000000000000", Region.AWS_GLOBAL)) {
+                return Stream.of("first", "second").map(role -> policyName + "-" + role)
+                        .flatMap(role -> iam.listRolePolicies(r -> r.roleName(role)).policyNames().stream()
+                                .map(name -> role + URLDecoder.decode(iam.getRolePolicy(
+                                        r -> r.roleName(role).policyName(name)).policyDocument(), StandardCharsets.UTF_8)))
+                        .toList();
+            }
+        };
+    }
+
+    private static Function<String, String> graphqlSchema() {
+        return schemaId -> given().queryParam("format", "SDL")
+                .get("/v1/apis/" + schemaId.replace("GraphQLSchema", "") + "/schema")
+                .then().statusCode(200).extract().asString();
     }
 
     private static Function<String, XmlParser.XmlElement> cloudFrontConfiguration(String path, String configElement) {

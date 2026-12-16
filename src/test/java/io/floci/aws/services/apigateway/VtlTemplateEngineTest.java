@@ -498,9 +498,10 @@ class VtlTemplateEngineTest {
     /** The response template the CDK gives a preflight method that allows more than one origin. */
     @ParameterizedTest
     @CsvSource({
-            "http://localhost:5174, http://localhost:5174",
-            "https://elsewhere.example.com, "})
-    void responseOverride_cdkCorsPreflightTemplate(String origin, String allowed) {
+            "Origin, http://localhost:5174, http://localhost:5174",
+            "origin, http://localhost:5174, http://localhost:5174",
+            "Origin, https://elsewhere.example.com, "})
+    void responseOverride_cdkCorsPreflightTemplate(String headerName, String origin, String allowed) {
         String template = """
                 #set($origin = $input.params().header.get("Origin"))
                 #if($origin == "")
@@ -509,7 +510,7 @@ class VtlTemplateEngineTest {
                 #if($origin == "https://app.example.com" || $origin == "http://localhost:5174")
                   #set($context.responseOverride.header.Access-Control-Allow-Origin = $origin)
                 #end""";
-        VtlTemplateEngine.VtlContext request = new VtlTemplateEngine.VtlContext("", Map.of("Origin", origin), Map.of(),
+        VtlTemplateEngine.VtlContext request = new VtlTemplateEngine.VtlContext("", Map.of(headerName, origin), Map.of(),
                 Map.of(), "prod", "OPTIONS", "/items", "request-1", "000000000000", Map.of(), null);
 
         VtlTemplateEngine.EvaluateResult result = engine.evaluate(template, request);

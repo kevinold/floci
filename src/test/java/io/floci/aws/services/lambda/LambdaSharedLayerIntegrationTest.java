@@ -1,17 +1,20 @@
 package io.floci.aws.services.lambda;
 
+import com.github.dockerjava.api.DockerClient;
 import io.floci.aws.testing.AwsTestClients;
 import io.floci.aws.testing.PartitionCleanup;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.lambda.LambdaClient;
+import software.amazon.awssdk.services.lambda.model.InvokeResponse;
 import software.amazon.awssdk.services.lambda.model.LambdaException;
 import software.amazon.awssdk.services.lambda.model.PublishLayerVersionResponse;
 
@@ -22,6 +25,7 @@ import java.util.UUID;
 import static io.floci.aws.services.lambda.LambdaLayerFixtures.publishLayerVersion;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -41,6 +45,9 @@ class LambdaSharedLayerIntegrationTest {
 
     @Inject
     LambdaLayerService layers;
+
+    @Inject
+    DockerClient docker;
 
     @RegisterExtension
     final PartitionCleanup cleanup = new PartitionCleanup();
@@ -114,6 +121,35 @@ class LambdaSharedLayerIntegrationTest {
                 .action("lambda:GetLayerVersion").principal("*").organizationId("o-exampleorgid"));
 
         assertRefused(user);
+    }
+
+    @Test
+    void aFunctionRunsWithAModuleOnlyTheSharedLayerHas() throws IOException {
+        Assumptions.assumeTrue(dockerAvailable(), "running a function needs Docker");
+        grant("user", USER);
+        String function = "imports-" + name;
+        byte[] code = LambdaLayerFixtures.archive("handler.py",
+                "import shared\n\ndef handler(event, context):\n    return {'fromLayer': shared.VALUE}\n");
+        user.createFunction(r -> r.functionName(function).runtime("python3.13").handler("handler.handler")
+                .role("arn:aws:iam::" + USER + ":role/r").timeout(30).layers(arn)
+                .code(c -> c.zipFile(SdkBytes.fromByteArray(code))));
+        try {
+            InvokeResponse response = user.invoke(r -> r.functionName(function));
+
+            assertNull(response.functionError(), () -> response.payload().asUtf8String());
+            assertEquals("{\"fromLayer\": 1}", response.payload().asUtf8String());
+        } finally {
+            user.deleteFunction(r -> r.functionName(function));
+        }
+    }
+
+    private boolean dockerAvailable() {
+        try {
+            docker.pingCmd().exec();
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private void grant(String statementId, String principal) {

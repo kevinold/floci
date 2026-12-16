@@ -29,8 +29,9 @@ class LambdaLayerAsyncAccountTest {
         assertSame(ownerLayer, CompletableFuture.supplyAsync(() -> service.resolveLayerByArnForAccount(
                 ownerLayer.getLayerVersionArn(), OWNER, "eu-west-1")).get(5, TimeUnit.SECONDS));
         assertSame(defaultLayer, service.resolveLayerByArn(defaultLayer.getLayerVersionArn()));
-        assertNull(service.resolveLayerByArnForAccount(defaultLayer.getLayerVersionArn(), OWNER, "eu-west-1"));
-        assertNull(service.resolveLayerByArnForAccount(ownerLayer.getLayerVersionArn(), "222222222222", "eu-west-1"));
+        // The ARN selects the account, whichever account the function is in.
+        assertSame(defaultLayer, service.resolveLayerByArnForAccount(defaultLayer.getLayerVersionArn(), OWNER, "eu-west-1"));
+        assertSame(ownerLayer, service.resolveLayerByArnForAccount(ownerLayer.getLayerVersionArn(), "222222222222", "eu-west-1"));
     }
 
     @Test

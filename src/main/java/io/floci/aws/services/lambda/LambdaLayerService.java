@@ -383,6 +383,9 @@ public class LambdaLayerService {
     public LambdaLayerVersion getLayerVersionByArn(String layerVersionArn) {
         LambdaLayerVersion lv = findLayerVersionByArn(layerVersionArn);
         if (lv == null) {
+            lv = resolveSharedLayerByArn(layerVersionArn);
+        }
+        if (lv == null) {
             throw new AwsException("ResourceNotFoundException",
                     "The resource you requested does not exist.", 404);
         }
@@ -408,8 +411,8 @@ public class LambdaLayerService {
                     "Invalid layer version " + layerVersionArn, 400);
         }
         // A foreign account is a miss rather than a substitution: resolveLayerByArn scopes the
-        // lookup to the caller's own account. This is where cross-account sharing would hook in
-        // if layer permissions were ever implemented.
+        // lookup to the caller's own account. Deletion uses this too, so a layer another account
+        // shares is not found here; getLayerVersionByArn looks for it.
         return resolveLayerByArn(layerVersionArn);
     }
 
@@ -444,9 +447,35 @@ public class LambdaLayerService {
     }
 
     /**
+     * Another account's layer version that its owner granted the caller's account, or null. "To use a
+     * layer in another account, the owner of that account must grant your account permission in a
+     * resource-based policy" (Lambda Developer Guide).
+     */
+    public LambdaLayerVersion resolveSharedLayerByArn(String layerVersionArn) {
+        if (!isForeignLayerArn(layerVersionArn) || isForeignPartitionLayerArn(layerVersionArn)) {
+            return null;
+        }
+        LambdaLayerVersion layer = resolveLayerByArnForAccount(
+                layerVersionArn, regionResolver.getAccountId(), AwsArnUtils.parse(layerVersionArn).region());
+        return layer != null && grantsAccount(layer.getPolicy(), regionResolver.getAccountId()) ? layer : null;
+    }
+
+    // ponytail: a grant to an organization carries a Condition and is not resolved to its accounts.
+    private static boolean grantsAccount(List<Map<String, Object>> statements, String accountId) {
+        return statements != null && statements.stream()
+                .filter(statement -> !statement.containsKey("Condition"))
+                .map(statement -> statement.get("Principal"))
+                .anyMatch(principal -> "*".equals(principal)
+                        || principal instanceof Map<?, ?> map && map.get("AWS") instanceof String arn
+                        && accountId.equals(AwsArnUtils.accountOrDefault(arn, "")));
+    }
+
+    /**
      * Resolves initialization input against the stored function's scope. Provisioned workers
-     * run outside a request; the ambient account must not select another account's layer.
-     * Cross-account sharing remains unsupported.
+     * run outside a request, so the layer comes from the account its ARN names and never from
+     * the ambient one. The owner's grant is checked when the layer is attached, not here. The Lambda
+     * Developer Guide says a function keeps a layer version its owner deletes; that it also keeps one
+     * whose grant was removed is inferred from that.
      */
     public LambdaLayerVersion resolveLayerByArnForAccount(
             String layerVersionArn, String accountId, String functionRegion) {
@@ -454,8 +483,7 @@ public class LambdaLayerService {
         if (arn == null || accountId == null || accountId.isBlank()
                 || functionRegion == null || functionRegion.isBlank()
                 || !"lambda".equals(arn.service())
-                || AwsArnUtils.isForeignPartition(arn, regionResolver.partitionForRegion(functionRegion))
-                || AwsArnUtils.isForeignAccount(arn, accountId)) {
+                || AwsArnUtils.isForeignPartition(arn, regionResolver.partitionForRegion(functionRegion))) {
             return null;
         }
         String[] resourceParts = arn.resource().split(":");
@@ -468,7 +496,8 @@ public class LambdaLayerService {
         } catch (NumberFormatException e) {
             return null;
         }
-        return layerStore.getForAccount(accountId, arn.region(), resourceParts[1], version)
+        return layerStore.getForAccount(AwsArnUtils.accountOrDefault(layerVersionArn, accountId), arn.region(),
+                        resourceParts[1], version)
                 .filter(layer -> layerVersionArn.equals(layer.getLayerVersionArn()))
                 .orElse(null);
     }

@@ -641,9 +641,9 @@ edited or previous-run token is rejected with `InvalidParameterValueException` r
 applied as a cursor. One divergence: a parameter sent with an empty value
 (`?CompatibleRuntime=`) is treated as absent rather than rejected, because RESTEasy binds an
 empty query value as null. Resolution honours the ARN's
-account and partition: an ARN naming another account resolves to nothing rather than to a
-same-named layer of the caller's own, matching the live service, which answers that case with
-`AccessDeniedException` and never substitutes. `CreateFunction`/`UpdateFunctionConfiguration`
+account and partition: an ARN naming another account resolves to that account's layer if it is
+granted, and otherwise to nothing rather than to a same-named layer of the caller's own, matching
+the live service, which answers that case with `AccessDeniedException` and never substitutes. `CreateFunction`/`UpdateFunctionConfiguration`
 validate each `Layers` ARN in the caller's own account eagerly against that storage, matching
 real AWS - an unresolvable one is rejected with `InvalidParameterValueException: Layer version
 ... does not exist.`, not silently accepted.
@@ -654,21 +654,35 @@ region and removes its archive. IAM checks use that same layer-version ARN; anot
 account's ARN cannot select a same-named layer in the caller's account.
 
 An ARN naming another account or another partition is answered on the live service by the layer's
-resource policy: an AWS-managed public layer resolves, and everything else is
+resource policy: a public or granted layer resolves, and everything else is
 `AccessDeniedException`. Measured on `CreateFunction` in ap-southeast-1, a foreign-account ARN and
 a cross-partition ARN return the same `AccessDeniedException`, so Floci returns that for both.
-Floci cannot fetch real AWS content, so it cannot tell a public layer from a private one, and it does
-not yet resolve another account's layer its owner granted (see Layer permissions below); refusing is
-the faithful default, being the answer AWS gives to every foreign ARN except a public or granted one.
+A layer that the other account has published in Floci and granted (see Layer permissions below)
+resolves, and its content is mounted at `/opt`. Floci cannot fetch real AWS content, so it cannot tell
+whether any other foreign layer is public or private; refusing is the faithful default, being the
+answer AWS gives to every foreign ARN except a public or granted one.
+
+To run a function that uses a layer you do not own, publish a copy of its content as the account in
+its ARN, under the same name, Region and version number, and grant it. A 12-digit access key ID
+selects the account (see [Multi-Account Isolation](../configuration/multi-account.md)):
+
+```bash
+export AWS_ENDPOINT_URL=http://localhost:4566 AWS_SECRET_ACCESS_KEY=test
+# arn:aws:lambda:us-east-1:111122223333:layer:shared-tools:1
+AWS_ACCESS_KEY_ID=111122223333 aws lambda publish-layer-version \
+  --layer-name shared-tools --zip-file fileb://shared-tools.zip
+AWS_ACCESS_KEY_ID=111122223333 aws lambda add-layer-version-permission \
+  --layer-name shared-tools --version-number 1 \
+  --statement-id everyone --action lambda:GetLayerVersion --principal '*'
+```
 
 Set `floci.services.lambda.accept-external-layer-arns: true`
 (`FLOCI_SERVICES_LAMBDA_ACCEPT_EXTERNAL_LAYER_ARNS`) to record a same-partition foreign ARN on the
 function instead of refusing it, which is what a stack attaching Powertools, the AppConfig
 extension or a vendor-published layer needs. The trade is explicit: with it on, Floci also accepts
 an ARN AWS would refuse with `AccessDeniedException`, so a typo or a private third-party layer
-passes here and fails on deploy. The content is never mounted at `/opt` either way, and a warning
-is logged at attach time and again at invoke; publish your own copy of the content locally under a
-name you control if the handler needs it at runtime.
+passes here and fails on deploy. The content is mounted at `/opt` only if the account in the ARN has
+published it in Floci; otherwise a warning is logged at attach time and again at invoke.
 
 A layer ARN outside the caller's partition is refused whatever that setting says. Partitions are
 isolated, so no resource policy can ever make such a layer readable, and `GetLayerVersionByArn`
@@ -688,8 +702,10 @@ version ... does not have any resource policy."). The policy goes with the versi
 Under IAM enforcement it is the version's resource policy, owned by the account in its ARN, so a caller
 in another account is refused `lambda:GetLayerVersion` on it until the owner grants that account, as
 AWS's "the owner of that account must grant your account permission in a resource-based policy" says.
-Reading another account's layer version once granted is not served yet: `GetLayerVersionByArn` still
-resolves a layer only in the caller's own account.
+Once granted, another account can read the version with `GetLayerVersionByArn` and attach it to its
+functions, with or without IAM enforcement, but not delete it or change its policy. Removing the grant
+stops new attachments only; a function that already has the version keeps it. A grant to an
+organization is stored and not applied here.
 
 **Layers under IAM enforcement:** `CreateFunction` and `UpdateFunctionConfiguration` are also
 checked as `lambda:GetLayerVersion` on each layer version their `Layers` give, as the developer

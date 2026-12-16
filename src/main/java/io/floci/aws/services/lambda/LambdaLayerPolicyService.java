@@ -180,17 +180,20 @@ public class LambdaLayerPolicyService {
     /** The caller's layer version the name or ARN and the number select, refused as AWS refuses a missing one. */
     private LambdaLayerVersion version(String region, String layerName, long versionNumber) {
         try {
-            return layerService.getLayerVersion(region, layerName, versionNumber);
+            LambdaLayerVersion version = layerService.getLayerVersion(region, layerName, versionNumber);
+            // A grant is to read a version, the only action a layer's policy can name, not to manage its policy.
+            if (!layerService.isForeignLayerArn(version.getLayerVersionArn())) {
+                return version;
+            }
         } catch (AwsException e) {
             if (!"ResourceNotFoundException".equals(e.getErrorCode())) {
                 throw e;
             }
-            String layerArn = AwsArnUtils.looksLikeArn(layerName) ? layerName
-                    : AwsArnUtils.Arn.of("lambda", region, regionResolver.getAccountId(), "layer:" + layerName)
-                            .toString();
-            throw new AwsException("ResourceNotFoundException",
-                    "Layer version " + layerArn + ":" + versionNumber + " does not exist.", 404);
         }
+        String layerArn = AwsArnUtils.looksLikeArn(layerName) ? layerName
+                : AwsArnUtils.Arn.of("lambda", region, regionResolver.getAccountId(), "layer:" + layerName).toString();
+        throw new AwsException("ResourceNotFoundException",
+                "Layer version " + layerArn + ":" + versionNumber + " does not exist.", 404);
     }
 
     private static void requireRevision(LambdaLayerVersion version, String revisionId) {

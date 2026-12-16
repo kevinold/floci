@@ -403,9 +403,9 @@ public class LambdaService implements ResourceProvider, VpcDependencyProvider {
     // and a cross-partition ARN return the same AccessDeniedException, so Floci returns that for
     // both rather than inventing a distinction the API does not make.
     //
-    // Floci cannot fetch real AWS content, so it cannot tell a public layer from a private one,
-    // and it does not yet resolve another account's layer its owner granted with
-    // AddLayerVersionPermission. Refusing is the faithful default: it is the answer AWS gives to
+    // A layer another account published here and granted with AddLayerVersionPermission resolves.
+    // Floci cannot fetch real AWS content, so it cannot tell whether any other foreign layer is
+    // public or private. Refusing is the faithful default: it is the answer AWS gives to
     // every foreign ARN except a public or granted layer. floci.services.lambda
     // .accept-external-layer-arns records a same-partition foreign ARN unresolved instead, which
     // is what a stack attaching Powertools or the AppConfig extension needs. Cross-partition
@@ -414,7 +414,7 @@ public class LambdaService implements ResourceProvider, VpcDependencyProvider {
     private void validateLayersResolvable(List<String> layerArns) {
         if (layerArns == null || layerService == null) return;
         for (String arn : layerArns) {
-            if (layerService.resolveLayerByArn(arn) != null) {
+            if (layerService.resolveLayerByArn(arn) != null || layerService.resolveSharedLayerByArn(arn) != null) {
                 continue;
             }
             if (layerService.isForeignLayerArn(arn)) {
@@ -427,8 +427,8 @@ public class LambdaService implements ResourceProvider, VpcDependencyProvider {
                                     + arn + " " + PolicyType.RESOURCE_BASED_POLICY.noAllow("lambda:GetLayerVersion"),
                             403);
                 }
-                LOG.warnv("Layer {0} belongs to another account; recorded on the function but its"
-                        + " content will not be mounted at /opt", arn);
+                LOG.warnv("Layer {0} belongs to another account; recorded on the function, but its"
+                        + " content is mounted at /opt only if that account has published it here", arn);
                 continue;
             }
             throw new AwsException("InvalidParameterValueException",

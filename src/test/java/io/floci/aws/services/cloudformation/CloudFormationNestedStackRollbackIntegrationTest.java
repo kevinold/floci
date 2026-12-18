@@ -42,11 +42,14 @@ class CloudFormationNestedStackRollbackIntegrationTest {
 
     /** Names the root stack, the template bucket, and the parameter and the table of the first nested stack. */
     private final String name = "nested-rollback-" + UUID.randomUUID().toString().substring(0, 8);
-    private final DynamoDbClient dynamoDb = AwsTestClients.create(DynamoDbClient.builder(), ACCOUNT, Region.US_EAST_1);
-    private final SsmClient ssm = AwsTestClients.create(SsmClient.builder(), ACCOUNT, Region.US_EAST_1);
+    private DynamoDbClient dynamoDb;
+    private SsmClient ssm;
 
+    /** The clients are built here, as the test port is not known yet when the class is constructed. */
     @BeforeEach
-    void createBucket() {
+    void createClientsAndBucket() {
+        dynamoDb = AwsTestClients.create(DynamoDbClient.builder(), ACCOUNT, Region.US_EAST_1);
+        ssm = AwsTestClients.create(SsmClient.builder(), ACCOUNT, Region.US_EAST_1);
         given().when().put("/" + name).then().statusCode(200);
     }
 

@@ -93,6 +93,12 @@ floci:
     # extra-suffixes:
     #   - localhost.localstack.cloud
 
+    # Forward no name to an upstream resolver: answer the names Floci holds and answer
+    # REFUSED for every other one, so no lookup leaves Floci. Resolver forwarding rules
+    # still apply. Pair with container-fallback-enabled: false.
+    # Via env var: FLOCI_DNS_REFUSE_UNKNOWN_NAMES=true
+    refuse-unknown-names: false
+
     # Transparent endpoint injection: resolve every AWS partition's DNS and dual-stack
     # suffix (amazonaws.com, api.aws, amazonaws.eu, amazonaws.com.cn and the rest; see
     # environment-variables.md for the full list) and every subdomain to Floci's

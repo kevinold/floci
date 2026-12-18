@@ -346,6 +346,8 @@ class EventBridgeSchedulerIntegrationTest {
                     @Override
                     public List<String> containerFallbackServers() { return List.of("8.8.8.8", "8.8.4.4"); }
                     @Override
+                    public boolean refuseUnknownNames() { return false; }
+                    @Override
                     public boolean spoofAwsEndpoints() { return false; }
                     @Override
                     public OptionalInt hostPort() { return OptionalInt.empty(); }

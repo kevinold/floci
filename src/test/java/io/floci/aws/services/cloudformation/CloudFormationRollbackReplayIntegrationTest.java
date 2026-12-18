@@ -16,10 +16,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.cloudformation.CloudFormationClient;
+import software.amazon.awssdk.services.cloudformation.model.StackEvent;
 import software.amazon.awssdk.services.iam.IamClient;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -160,6 +162,52 @@ class CloudFormationRollbackReplayIntegrationTest {
             }
             assertTrue(cloudFrontService.listCachePolicies(null, 1000).stream()
                     .noneMatch(policy -> stackName.equals(policy.getName())), "No policy of the stack is left");
+        }
+    }
+
+    /**
+     * One update changes a function's configuration and its code, and the code step fails after the
+     * configuration step succeeded. The stack reports the function rolled back, so its configuration
+     * must be the one from before the update.
+     */
+    @Test
+    void aCodeChangeThatFailsAfterTheConfigurationChangedRestoresTheConfiguration() {
+        String stackName = "rollback-code-" + Long.toString(System.nanoTime(), 36);
+        String bucket = stackName + "-code";
+        given().put("/" + bucket).then().statusCode(200);
+        given().body("not a zip".getBytes(StandardCharsets.UTF_8)).put("/" + bucket + "/code.zip")
+                .then().statusCode(200);
+        String template = """
+                {"Resources": {"Subject": {"Type": "AWS::Lambda::Function", "Properties": {
+                  "Runtime": "nodejs22.x", "Handler": "index.handler", "Role": "arn:aws:iam::000000000000:role/r",
+                  "Code": %s%s}}}}
+                """;
+        try (CloudFormationClient cfn =
+                     AwsTestClients.create(CloudFormationClient.builder(), "000000000000", Region.US_EAST_1)) {
+            CfnStackWaits.createStack(cfn, stackName,
+                    template.formatted("{\"ZipFile\": \"exports.handler = async () => 'before';\"}", ""),
+                    "CREATE_COMPLETE");
+            try {
+                String name = CfnRequests.physicalIdUnauthenticated(stackName, "Subject");
+                Object original = functionConfiguration().apply(name);
+
+                CfnStackWaits.updateStack(cfn, stackName, template.formatted(
+                        "{\"S3Bucket\": \"" + bucket + "\", \"S3Key\": \"code.zip\"}",
+                        ", \"MemorySize\": 256, \"Environment\": {\"Variables\": {\"STAGE\": \"new\"}}"),
+                        "UPDATE_ROLLBACK_COMPLETE");
+
+                List<StackEvent> events = cfn.describeStackEvents(request -> request.stackName(stackName))
+                        .stackEvents();
+                assertTrue(events.stream().anyMatch(event -> "Subject".equals(event.logicalResourceId())
+                        && "UPDATE_FAILED".equals(event.resourceStatusAsString())), "The function's update failed");
+                assertTrue(events.stream().anyMatch(event -> "Subject".equals(event.logicalResourceId())
+                        && "UPDATE_COMPLETE".equals(event.resourceStatusAsString())
+                        && "Resource update rolled back".equals(event.resourceStatusReason())),
+                        "The stack reports the function rolled back");
+                assertEquals(original, functionConfiguration().apply(name), "Configuration after the rollback");
+            } finally {
+                CfnStackWaits.deleteStack(cfn, stackName);
+            }
         }
     }
 

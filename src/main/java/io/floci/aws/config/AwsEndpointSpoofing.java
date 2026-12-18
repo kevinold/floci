@@ -66,6 +66,25 @@ public class AwsEndpointSpoofing implements TlsHostnameContributor {
     }
 
     /**
+     * The suffix of Lambda function URLs in each published commercial region,
+     * {@code https://<url-id>.lambda-url.<region>.on.aws}: they live under {@code on.aws}, outside every partition
+     * suffix, so {@link #endpointSuffixes()} misses them. Only this one name per region is Floci's; the rest of
+     * {@code on.aws} is not.
+     */
+    public static List<String> functionUrlSuffixes() {
+        return AwsRegions.KNOWN_IDS.stream().sorted().filter(AwsEndpointSpoofing::hasFunctionUrls)
+                .map(region -> "lambda-url." + region + ".on.aws").toList();
+    }
+
+    /**
+     * AWS documents the {@code on.aws} form for the commercial partition. GovCloud (US) and the China Regions have
+     * no function URLs, and no source gives the form for the other partitions.
+     */
+    private static boolean hasFunctionUrls(String region) {
+        return AwsPartitions.forRegionOrCommercial(region).id().equals(AwsPartitions.commercial().id());
+    }
+
+    /**
      * Whether {@code floci.dns.spoof-aws-endpoints} is set where the certificate generator can read
      * it (system property or environment variable). It cannot see application.yml, so a flag set
      * only there leaves the certificate without the AWS SANs.
@@ -124,8 +143,8 @@ public class AwsEndpointSpoofing implements TlsHostnameContributor {
      * <p>The suffix is never fixed: global names use every partition's DNS suffix from
      * {@link AwsPartitions#all()}, and each region's names use {@link AwsRegions#dnsSuffixFor}, so
      * {@code cn-north-1} is named under the China suffix and never under the commercial one. Lambda
-     * function URLs ({@code <url-id>.lambda-url.<region>.on.aws}) live outside the partition suffix
-     * and are not intercepted, so they get no SAN.
+     * function URLs ({@code <url-id>.lambda-url.<region>.on.aws}) live outside the partition suffix,
+     * so each commercial region's {@link #functionUrlSuffixes() function URL suffix} gets its own wildcard.
      */
     static List<String> certificateSans() {
         List<String> sans = new ArrayList<>();
@@ -154,6 +173,9 @@ public class AwsEndpointSpoofing implements TlsHostnameContributor {
             }
             for (String host : TWO_LABEL_REGIONAL_HOSTS) {
                 sans.add(AwsEndpoints.host(host, region));
+            }
+            if (hasFunctionUrls(region)) {
+                sans.add("*.lambda-url." + region + ".on.aws");
             }
         }
         return sans;

@@ -314,7 +314,7 @@ class TlsConfigSourceCertificateGenerationTest {
     }
 
     @Test
-    void certificateDoesNotClaimLambdaUrlUnderAmazonaws() throws Exception {
+    void certificateNamesLambdaUrlsUnderOnAwsOnly() throws Exception {
         // Catches: a lambda-url SAN under the amazonaws suffix, where Lambda function URLs do not live
         System.setProperty("floci.dns.spoof-aws-endpoints", "true");
 
@@ -323,6 +323,7 @@ class TlsConfigSourceCertificateGenerationTest {
         List<String> sans = extractSansFromCertificate(tempDir.resolve("tls/floci-server.crt"));
         assertFalse(sans.contains("*.lambda-url.us-east-1.amazonaws.com"),
             "Function URLs are <url-id>.lambda-url.<region>.on.aws, never under the partition suffix");
+        assertTrue(sans.contains("*.lambda-url.us-east-1.on.aws"), "the AWS form of a function URL host");
     }
 
     @Test

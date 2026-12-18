@@ -69,6 +69,15 @@ class LambdaUrlRoutingIntegrationTest {
         assertEvent(pathStyle, expectedPath, "GET");
     }
 
+    /** The host AWS gives a function URL, which spoofed DNS sends to Floci, reaches the function. */
+    @Test
+    void theAwsFormOfTheHostReachesTheFunction() throws Exception {
+        Response hosted = given().urlEncodingEnabled(false).header("Host", URL_ID + ".lambda-url.us-east-1.on.aws")
+                .when().get("/plain?" + RAW_QUERY);
+
+        assertEvent(hosted, "/plain", "GET");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"POST", "PUT", "DELETE", "PATCH"})
     void hostRewritePreservesPercentPathsForBodyMethods(String method) throws Exception {

@@ -60,7 +60,14 @@ class AwsEndpointSpoofingTest {
     @Test
     void dnsSuffixSourceContributesTheSuffixesOnlyWhenSpoofing() {
         assertEquals(List.of(), new AwsEndpointSpoofingDnsSuffixSource(config(false)).suffixes());
-        assertEquals(ENDPOINT_SUFFIXES, new AwsEndpointSpoofingDnsSuffixSource(config(true)).suffixes());
+        List<String> spoofed = new AwsEndpointSpoofingDnsSuffixSource(config(true)).suffixes();
+        assertEquals(ENDPOINT_SUFFIXES, spoofed.subList(0, ENDPOINT_SUFFIXES.size()));
+        // Function URLs live under on.aws, outside every partition suffix, one name per commercial region.
+        assertTrue(spoofed.contains("lambda-url.us-east-1.on.aws"), spoofed.toString());
+        assertTrue(spoofed.contains("lambda-url.eu-west-1.on.aws"), spoofed.toString());
+        assertFalse(spoofed.contains("lambda-url.us-gov-west-1.on.aws"), "GovCloud has no function URLs");
+        assertFalse(spoofed.contains("lambda-url.cn-north-1.on.aws"), "the China Regions have no function URLs");
+        assertFalse(spoofed.contains("on.aws"), "the rest of on.aws is not Floci's");
     }
 
     @Test

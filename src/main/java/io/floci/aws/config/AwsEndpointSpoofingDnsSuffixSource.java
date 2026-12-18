@@ -5,12 +5,14 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * With {@code floci.dns.spoof-aws-endpoints}, every AWS partition's DNS and dual-stack suffix
- * ({@link AwsEndpointSpoofing#endpointSuffixes()}) for the embedded DNS server to answer, so explicit
+ * ({@link AwsEndpointSpoofing#endpointSuffixes()}) and each region's Lambda function URL suffix
+ * ({@link AwsEndpointSpoofing#functionUrlSuffixes()}) for the embedded DNS server to answer, so explicit
  * real-AWS endpoints resolve to Floci. Without it, none.
  */
 @ApplicationScoped
@@ -40,6 +42,8 @@ public class AwsEndpointSpoofingDnsSuffixSource implements DnsSuffixSource {
                 AwsEndpointSpoofing.visibleToTls()) && warned.compareAndSet(false, true)) {
             LOG.warnv("floci.dns.spoof-aws-endpoints is set in application config but the TLS certificate only reads it from FLOCI_DNS_SPOOF_AWS_ENDPOINTS or -Dfloci.dns.spoof-aws-endpoints; https:// calls to {0} will fail the handshake until it is set there.", AwsEndpointSpoofing.endpointSuffixes());
         }
-        return List.copyOf(AwsEndpointSpoofing.endpointSuffixes());
+        List<String> suffixes = new ArrayList<>(AwsEndpointSpoofing.endpointSuffixes());
+        suffixes.addAll(AwsEndpointSpoofing.functionUrlSuffixes());
+        return List.copyOf(suffixes);
     }
 }

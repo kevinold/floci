@@ -41,7 +41,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -164,6 +166,31 @@ class IdentityCredentialsServiceTest {
 
         assertEquals(second, credentials.issue(first, south, null, REGION).identityId());
         assertEquals(second, identities.getId(poolId, north, REGION));
+    }
+
+    /**
+     * A client keeps sending the guest id it stored until an answer replaces it, so calls it starts before the merge
+     * is answered still carry the merged guest's id. The guide: once merged, "the other is disabled" and "the
+     * identity ID of the parent/owner is returned". Inferred until recorded on AWS: the merged id with the parent's
+     * login keeps answering for the parent, and without a login it is refused, as a disabled identity.
+     */
+    @Test
+    void aMergedGuestIdWithTheLoginKeepsAnsweringForTheParentAndIsRefusedWithoutIt() {
+        Map<String, String> ivy = Map.of(NORTH, idToken("us-east-1_north", "ivy", ""));
+        String owner = identities.getId(poolId, ivy, REGION);
+        String merged = identities.getId(poolId, null, REGION);
+        Map<String, String> lea = Map.of(NORTH, idToken("us-east-1_north", "lea", ""));
+        String linked = identities.getId(poolId, null, REGION);
+
+        for (int call = 1; call <= 5; call++) {
+            assertEquals(owner, credentials.issue(merged, ivy, null, REGION).identityId(), "merged, call " + call);
+            assertEquals(linked, credentials.issue(linked, lea, null, REGION).identityId(), "linked, call " + call);
+        }
+
+        verify(iam, times(10)).registerSession(anyString(), anyString(), anyString(), eq(arn("member")), any(),
+                isNull(), eq(ACCOUNT), anyString(), anyString());
+        assertRefused("NotAuthorizedException", () -> credentials.issue(merged, null, null, REGION));
+        assertEquals(owner, identities.getId(poolId, ivy, REGION));
     }
 
     @ParameterizedTest

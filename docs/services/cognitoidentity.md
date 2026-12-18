@@ -110,6 +110,11 @@ A pool with no role for the identity, or one whose trust policy does not let it 
 
 Both take an identity by its id alone, so Floci keeps the ids of guests. A guest presented with a
 login keeps its id, unless the login already has an identity, whose id is then the one returned.
+The guest is then merged into that identity, and AWS documents a merged identity as disabled. A
+client keeps sending the id it stored until an answer replaces it, so the merged id presented again
+with a login the identity holds is answered as that identity, every time. Without a login it is
+refused with `NotAuthorizedException`, as an identity that is no longer a guest. Both answers to a
+merged id are inferred: AWS does not document them.
 Principal tag attribute maps are stored, and not applied to the credentials.
 
 ## Not implemented

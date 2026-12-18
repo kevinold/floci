@@ -163,6 +163,7 @@ public class CognitoIdentityService implements StoredResourceArns {
         spec.setPrincipalTagAttributeMaps(existing.getPrincipalTagAttributeMaps());
         spec.setDeveloperIdentities(existing.getDeveloperIdentities());
         spec.setUnauthenticatedIdentities(existing.getUnauthenticatedIdentities());
+        spec.setMergedIdentities(existing.getMergedIdentities());
         spec.setSigningKeyId(existing.getSigningKeyId());
         spec.setSigningPublicKey(existing.getSigningPublicKey());
         spec.setSigningPrivateKey(existing.getSigningPrivateKey());
@@ -376,7 +377,8 @@ public class CognitoIdentityService implements StoredResourceArns {
         String regionPrefix = region + "::";
         return pools.scan(key -> key.startsWith(regionPrefix)).stream()
                 .filter(pool -> pool.getUnauthenticatedIdentities().contains(identityId)
-                        || pool.getDeveloperIdentities().containsValue(identityId))
+                        || pool.getDeveloperIdentities().containsValue(identityId)
+                        || pool.getMergedIdentities().containsKey(identityId))
                 .findFirst()
                 .orElseThrow(() -> new AwsException("ResourceNotFoundException",
                         "Identity '" + identityId + "' not found.", 400));
@@ -419,6 +421,7 @@ public class CognitoIdentityService implements StoredResourceArns {
                                              String region) {
         Map<String, String> presented = new TreeMap<>(logins == null ? Map.of() : logins);
         if (presented.isEmpty()) {
+            // A merged identity is refused too: "the other is disabled" (inferred until recorded: the error AWS gives).
             if (given != null && !pool.getUnauthenticatedIdentities().contains(given)) {
                 throw new AwsException("NotAuthorizedException", "Access to Identity '" + given + "' is forbidden.",
                         400);
@@ -442,6 +445,8 @@ public class CognitoIdentityService implements StoredResourceArns {
         presented.forEach((provider, token) -> refusePresentedToken(pool, provider, token));
         presented.forEach((provider, token) -> refuseUntrustedProvider(pool, provider, token));
         presented.forEach((provider, token) -> refuseInactiveToken(pool, provider, token));
+        // A client sends the id it stored until an answer replaces it, so a merged id names the one it merged into.
+        String asked = given == null ? null : pool.getMergedIdentities().getOrDefault(given, given);
 
         // The identity the logins resolve to, with the unlinked ones linked to it, or a new identity holding them all.
         Map<String, String> linked = pool.getDeveloperIdentities();
@@ -455,30 +460,31 @@ public class CognitoIdentityService implements StoredResourceArns {
             identityId = owner != null ? owner : identityId;
         }
         if (identityId == null) {
-            identityId = given;
+            identityId = asked;
         }
         List<String> merged = new ArrayList<>(loginKeys.values());
         if (identityId != null) {
             // An identity holds one user of each provider, so a second user of a provider it holds is not linked.
             for (Map.Entry<String, String> login : loginKeys.entrySet()) {
                 if (holdsAnotherUser(linked, identityId, login.getKey(), login.getValue())
-                        || given != null && holdsAnotherUser(linked, given, login.getKey(), login.getValue())) {
+                        || asked != null && holdsAnotherUser(linked, asked, login.getKey(), login.getValue())) {
                     throw new AwsException("ResourceConflictException", "Cannot link these logins.", 400);
                 }
             }
             // "If you pass in a token for a login that is not currently linked to the given identity, but is linked to
             // another identity, the two identities are merged", and the id returned is the other identity's.
-            if (given != null && !given.equals(identityId)) {
+            if (asked != null && !asked.equals(identityId)) {
                 linked.forEach((loginKey, owner) -> {
-                    if (owner.equals(given)) {
+                    if (owner.equals(asked)) {
                         merged.add(loginKey);
                     }
                 });
+                pool.getMergedIdentities().put(asked, identityId);
             }
         } else {
             identityId = region + ":" + UUID.randomUUID();
         }
-        boolean signedIn = given != null && pool.getUnauthenticatedIdentities().remove(given);
+        boolean signedIn = asked != null && pool.getUnauthenticatedIdentities().remove(asked);
         if (link(linked, merged, identityId) || signedIn) {
             pools.put(storageKey(region, pool.getIdentityPoolId()), pool);
         }

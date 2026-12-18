@@ -5698,12 +5698,37 @@ public class CognitoService implements ResourceProvider, StoredResourceArns {
             claims.put("cognito:groups", new ArrayList<>(user.getGroupNames()));
         }
         if ("id".equals(type)) {
+            addGroupRoleClaims(claims, pool, user);
             addUserAttributeClaims(claims, user, client);
         }
 
         applyClaimsOverride(claims, override, type);
 
         return signJwt(header, encodeJsonBase64Url(claims), getSigningPrivateKey(pool));
+    }
+
+    /**
+     * The ID token's {@code cognito:roles}, the roles of all the user's groups, and
+     * {@code cognito:preferred_role}, the role of the group with the lowest precedence (Developer
+     * Guide, "Understanding the identity (ID) token"). The access token carries neither.
+     */
+    private void addGroupRoleClaims(Map<String, Object> claims, UserPool pool, CognitoUser user) {
+        List<CognitoGroup> groups = groupsOf(pool, user);
+        List<String> roles = CognitoAuthFlowHandler.roleArns(groups);
+        if (!roles.isEmpty()) {
+            claims.put("cognito:roles", roles);
+        }
+        String preferred = CognitoAuthFlowHandler.preferredRole(groups);
+        if (preferred != null) {
+            claims.put("cognito:preferred_role", preferred);
+        }
+    }
+
+    /** The pool's groups the user is in; a membership whose group is gone carries no role. */
+    List<CognitoGroup> groupsOf(UserPool pool, CognitoUser user) {
+        List<String> names = user.getGroupNames();
+        return names.isEmpty() ? List.of() : listGroups(pool.getId()).stream()
+                .filter(group -> names.contains(group.getGroupName())).toList();
     }
 
     private static void addUserAttributeClaims(Map<String, Object> claims, CognitoUser user,

@@ -2684,6 +2684,77 @@ class CognitoServiceTest {
                 "JWT payload should contain cognito:groups claim with the group name");
     }
 
+    /**
+     * Developer Guide, "Understanding the identity (ID) token" and "Adding groups to a user pool":
+     * the ID token's cognito:roles holds the roles of all the user's groups, and
+     * cognito:preferred_role the role of the group with the lowest precedence, unset when groups
+     * tied at that precedence name different roles.
+     */
+    @Test
+    void idTokenCarriesTheRolesOfTheUsersGroups() {
+        UserPool pool = service.createUserPool(Map.of("PoolName", "RolePool"), "us-east-1");
+        String clientId = openClient(service, pool.getId(), "role-client", false).getClientId();
+        String editor = "arn:aws:iam::000000000000:role/editor";
+        String viewer = "arn:aws:iam::000000000000:role/viewer";
+        String auditor = "arn:aws:iam::000000000000:role/auditor";
+        service.createGroup(pool.getId(), "editors", null, 1, editor);
+        service.createGroup(pool.getId(), "viewers", null, 2, viewer);
+        service.createGroup(pool.getId(), "auditors", null, 1, auditor);
+        service.createGroup(pool.getId(), "no-role", null, 0, null);
+
+        JsonNode none = idTokenClaims(pool, clientId, "nobody");
+        assertFalse(none.has("cognito:roles"));
+        assertFalse(none.has("cognito:preferred_role"));
+
+        JsonNode one = idTokenClaims(pool, clientId, "one", "editors");
+        assertEquals(Set.of(editor), textValues(one.get("cognito:roles")));
+        assertEquals(editor, one.get("cognito:preferred_role").asString());
+
+        JsonNode ranked = idTokenClaims(pool, clientId, "ranked", "viewers", "editors", "no-role");
+        assertEquals(Set.of(editor, viewer), textValues(ranked.get("cognito:roles")));
+        assertEquals(editor, ranked.get("cognito:preferred_role").asString(),
+                "the lowest precedence among the groups that have a role");
+
+        JsonNode tied = idTokenClaims(pool, clientId, "tied", "editors", "auditors");
+        assertEquals(Set.of(editor, auditor), textValues(tied.get("cognito:roles")));
+        assertFalse(tied.has("cognito:preferred_role"), "a tie between different roles sets none");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void accessTokenCarriesNoRoleClaims() {
+        UserPool pool = createPoolAndUser();
+        String clientId = openClient(service, pool.getId(), "role-client", false).getClientId();
+        service.createGroup(pool.getId(), "editors", null, 1, "arn:aws:iam::000000000000:role/editor");
+        service.adminAddUserToGroup(pool.getId(), "editors", "alice");
+
+        Map<String, Object> auth = (Map<String, Object>) service.initiateAuth(clientId, "USER_PASSWORD_AUTH",
+                Map.of("USERNAME", "alice", "PASSWORD", "Perm1234!")).get("AuthenticationResult");
+        JsonNode access = JacksonConfig.jsonMapper().readTree(jwtPayload((String) auth.get("AccessToken")));
+
+        assertTrue(access.has("cognito:groups"));
+        assertFalse(access.has("cognito:roles"));
+        assertFalse(access.has("cognito:preferred_role"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private JsonNode idTokenClaims(UserPool pool, String clientId, String username, String... groups) {
+        service.adminCreateUser(pool.getId(), username, Map.of(), "TempPass1!");
+        service.adminSetUserPassword(pool.getId(), username, "Perm1234!", true);
+        for (String group : groups) {
+            service.adminAddUserToGroup(pool.getId(), group, username);
+        }
+        Map<String, Object> auth = (Map<String, Object>) service.initiateAuth(clientId, "USER_PASSWORD_AUTH",
+                Map.of("USERNAME", username, "PASSWORD", "Perm1234!")).get("AuthenticationResult");
+        return JacksonConfig.jsonMapper().readTree(jwtPayload((String) auth.get("IdToken")));
+    }
+
+    private static Set<String> textValues(JsonNode array) {
+        Set<String> values = new HashSet<>();
+        array.forEach(value -> values.add(value.asString()));
+        return values;
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void jwtEscapesSpecialCharsInGroupName() {

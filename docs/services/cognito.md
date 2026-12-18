@@ -1219,6 +1219,10 @@ http://localhost:4566/$POOL_ID/.well-known/jwks.json
 ```
 
 Tokens include the `cognito:groups` claim as a JSON array when the authenticated user belongs to one or more groups.
+When any of those groups has a `RoleArn`, the ID token also carries `cognito:roles`, the roles of all the user's groups,
+and `cognito:preferred_role`, the role of the group with the lowest `Precedence`; when groups tied at that precedence
+name different roles, `cognito:preferred_role` is left out. An identity pool whose role mapping is `Type: Token` reads
+these claims.
 
 Tokens issued by Cognito auth flows and the OAuth token endpoint use the emulator base URL plus the pool id:
 

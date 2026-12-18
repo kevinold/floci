@@ -22,10 +22,14 @@ public final class LambdaLayerFixtures {
     private LambdaLayerFixtures() {}
 
     public static byte[] layerArchive() throws IOException {
+        return archive("python/shared.py", "VALUE = 1");
+    }
+
+    public static byte[] archive(String path, String content) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-            zip.putNextEntry(new ZipEntry("python/shared.py"));
-            zip.write("VALUE = 1".getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry(path));
+            zip.write(content.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
         return bytes.toByteArray();

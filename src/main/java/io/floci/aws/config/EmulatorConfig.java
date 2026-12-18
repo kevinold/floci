@@ -4321,13 +4321,14 @@ public interface EmulatorConfig {
          * and UpdateFunctionConfiguration accept beyond what AWS does.
          *
          * <p>On the live service a foreign-account layer resolves through its resource policy:
-         * an AWS-managed public layer succeeds, and everything else is AccessDeniedException.
-         * Floci implements no layer permissions, so it cannot tell those apart. The default
-         * answers both the way AWS answers the second, which is the faithful choice for a
+         * a public or granted layer succeeds, and everything else is AccessDeniedException.
+         * Floci does the same for a layer the other account has published here, and needs no
+         * setting for it. For any other foreign layer it cannot tell public from private. The
+         * default answers both the way AWS answers the second, which is the faithful choice for a
          * compatibility layer. Turn this on to attach public layers such as Powertools, the
          * AppConfig extension or a vendor-published layer, at the cost of also accepting an
-         * ARN AWS would refuse. The content is never fetched either way, so a function whose
-         * behaviour depends on the layer will not run correctly here.
+         * ARN AWS would refuse. The content is never fetched from AWS, so a function whose
+         * behaviour depends on the layer needs a copy published here by the account in the ARN.
          *
          * <p>A layer ARN outside the request's partition is rejected regardless: partitions
          * are isolated, so no resource policy can make one readable.

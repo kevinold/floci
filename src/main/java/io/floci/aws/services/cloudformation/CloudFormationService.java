@@ -5,7 +5,6 @@ import io.floci.aws.core.common.AwsArnUtils;
 import io.floci.aws.core.common.AwsException;
 import io.floci.aws.core.common.AwsPartitions;
 import io.floci.aws.core.common.AwsRegions;
-import io.floci.aws.core.common.Digests;
 import io.floci.aws.core.common.JsonNodes;
 import io.floci.aws.core.common.RegionResolver;
 import io.floci.aws.core.common.RequestScopes;
@@ -141,6 +140,8 @@ public class CloudFormationService implements ResourceProvider {
     private final ConcurrentHashMap<String, CompletableFuture<Void>> runningExecutions = new ConcurrentHashMap<>();
     // A delete requested while its stack's execution runs, by stack id, with the resources it retains.
     private final ConcurrentHashMap<String, DeferredDelete> deferredDeletes = new ConcurrentHashMap<>();
+    /** By stack id, only while the parent's update runs. */
+    private final ConcurrentHashMap<String, NestedUpdate> nestedUpdates = new ConcurrentHashMap<>();
     private final WaitConditionSignals waitConditionSignals;
 
     /** A DeleteStack accepted while an execution runs: what it retains, and the token its statuses carry. */
@@ -2257,7 +2258,8 @@ public class CloudFormationService implements ResourceProvider {
             publishStackStatus(stack, claimed.isCreate() ? "CREATE_IN_PROGRESS" : "UPDATE_IN_PROGRESS", USER_INITIATED);
             try {
                 executeTemplate(stack, cs.getTemplateBody(), cs.templateForExecution(), params, cs.getTags(),
-                        claimed.isCreate(), region, accountId, cs.getStackPolicyBody(), cs.getResourceTypes());
+                        claimed.isCreate(), region, accountId, cs.getStackPolicyBody(), cs.getResourceTypes(),
+                        false);
                 String status = stack.getStatus();
                 cs.setExecutionStatus(status != null && (status.contains("ROLLBACK") || status.endsWith("_FAILED"))
                     ? "EXECUTE_FAILED" : "EXECUTE_COMPLETE");
@@ -3166,7 +3168,7 @@ public class CloudFormationService implements ResourceProvider {
     private void executeTemplate(Stack stack, String submittedBody, String templateBody,
                                  Map<String, String> params, Map<String, String> tags,
                                  boolean isCreate, String region, String accountId, String stackPolicy,
-                                 List<String> resourceTypes) {
+                                 List<String> resourceTypes, boolean partOfParentUpdate) {
         Map<String, String> previousTags = stack.tagsSnapshot();
         Map<String, String> operationTags = tags == null ? previousTags : new LinkedHashMap<>(tags);
         boolean stackTagsChanged = !operationTags.equals(previousTags);
@@ -3553,10 +3555,24 @@ public class CloudFormationService implements ResourceProvider {
                     stack.setStackPolicyBody(stackPolicy);
                 }
                 stack.replaceTags(operationTags);
-                stack.getResources().values().forEach(resource -> resource.getAttributes()
-                        .remove(CfnRollback.NESTED_STACK_UPDATE_SNAPSHOT_ATTR));
                 refreshTemplateUses(stack, resources, conditions, physicalIds);
-                if (hasReplacementUpdates(stack) || hasRemovedOrConditionFalseResources(stack, resources, conditions)) {
+                if (partOfParentUpdate) {
+                    // The parent's update can still fail, and then this one is rolled back with it: what it
+                    // replaced or removed stays until the parent commits.
+                    stack.setLastUpdatedTime(now());
+                    addEvent(stack, stack.getStackName(), stack.getStackId(),
+                            STACK_TYPE, "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS", null);
+                    stack.setStatus("UPDATE_COMPLETE_CLEANUP_IN_PROGRESS");
+                    persistStack(stack);
+                    RollbackDeployment replayed = rollbackDeployment;
+                    nestedUpdates.put(stack.getStackId(), new NestedUpdate(
+                            () -> cleanUpCommittedUpdate(stack, resources, conditions, region),
+                            () -> rollbackFailedUpdate(stack, region, previousState, attemptedResourceIds,
+                                    null, replayed)));
+                    return;
+                }
+                if (hasReplacementUpdates(stack) || hasRemovedOrConditionFalseResources(stack, resources, conditions)
+                        || hasNestedUpdates(stack)) {
                     stack.setStatus("UPDATE_COMPLETE_CLEANUP_IN_PROGRESS");
                     stack.setLastUpdatedTime(now());
                     addEvent(stack, stack.getStackName(), stack.getStackId(),
@@ -3566,27 +3582,7 @@ public class CloudFormationService implements ResourceProvider {
                     // resources are deleted during post-update cleanup.
                     persistStack(stack);
                 }
-                // Both cleanup paths feed the single final status/reason writer. A removed resource
-                // whose delete failed is tried once more after the replacement cleanup, as an entity
-                // a replacement displaced can still use it: an old load balancer on a subnet the same
-                // update removed.
-                List<StackResource> removed = removedOrConditionFalseResources(stack, resources, conditions, region);
-                List<StackResource> retried = deleteRemovedOrConditionFalseResources(
-                        stack, resources, conditions, region);
-                // A resource now gone from the stack can still owe a delete a skipped rollback left,
-                // whatever its DeletionPolicy says about its own entity. It shares the rounds of the
-                // others, as what it owes can still use what they owe.
-                removed.removeAll(stack.getResources().values());
-                List<UpdateCleanupFailure> displacedFailures = finishCommittedResourceCleanup(stack, region, removed);
-                List<UpdateCleanupFailure> cleanupFailures = new ArrayList<>();
-                for (StackResource resource : retried) {
-                    UpdateCleanupFailure failure = deleteRemovedResource(stack, resource, region, true);
-                    if (failure != null) {
-                        cleanupFailures.add(failure);
-                    }
-                }
-                cleanupFailures.addAll(displacedFailures);
-                finishCommittedStackUpdate(stack, cleanupFailures);
+                cleanUpCommittedUpdate(stack, resources, conditions, region);
                 return;
             }
 
@@ -3601,16 +3597,7 @@ public class CloudFormationService implements ResourceProvider {
 
         } catch (Exception e) {
             if (!isCreate && updateCommitted) {
-                LOG.errorv(
-                        "Stack {0} update cleanup could not finish: {1}",
-                        stack.getStackName(), e.getMessage());
-                stack.setStatus("UPDATE_COMPLETE_CLEANUP_IN_PROGRESS");
-                stack.setStatusReason(e.getMessage());
-                stack.setLastUpdatedTime(now());
-                addEvent(stack, stack.getStackName(), stack.getStackId(),
-                        STACK_TYPE,
-                        "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS", e.getMessage());
-                persistStack(stack);
+                updateCleanupCouldNotFinish(stack, e);
                 return;
             }
             LOG.errorv("Stack {0} execution failed: {1}", stack.getStackName(), e.getMessage());
@@ -3627,6 +3614,61 @@ public class CloudFormationService implements ResourceProvider {
                         stack, region, previousState, attemptedResourceIds, e.getMessage(), rollbackDeployment);
             }
         }
+    }
+
+    /** A nested stack's finished update, which the parent's own update still has to commit or roll back. */
+    private record NestedUpdate(Runnable commit, Runnable rollback) {}
+
+    private boolean hasNestedUpdates(Stack stack) {
+        return stack.getResources().values().stream()
+                .anyMatch(resource -> resource.getPhysicalId() != null && nestedUpdates.containsKey(resource.getPhysicalId()));
+    }
+
+    /** Deletes what a committed update replaced or removed, in its nested stacks first, and completes the stack. */
+    private void cleanUpCommittedUpdate(Stack stack, JsonNode resources, Map<String, Boolean> conditions,
+                                        String region) {
+        try {
+            for (StackResource resource : List.copyOf(stack.getResources().values())) {
+                NestedUpdate nested = resource.getPhysicalId() == null ? null
+                        : nestedUpdates.remove(resource.getPhysicalId());
+                if (nested != null) {
+                    nested.commit().run();
+                }
+            }
+            // Both cleanup paths feed the single final status/reason writer. A removed resource
+            // whose delete failed is tried once more after the replacement cleanup, as an entity
+            // a replacement displaced can still use it: an old load balancer on a subnet the same
+            // update removed.
+            List<StackResource> removed = removedOrConditionFalseResources(stack, resources, conditions, region);
+            List<StackResource> retried = deleteRemovedOrConditionFalseResources(
+                    stack, resources, conditions, region);
+            // A resource now gone from the stack can still owe a delete a skipped rollback left,
+            // whatever its DeletionPolicy says about its own entity. It shares the rounds of the
+            // others, as what it owes can still use what they owe.
+            removed.removeAll(stack.getResources().values());
+            List<UpdateCleanupFailure> displacedFailures = finishCommittedResourceCleanup(stack, region, removed);
+            List<UpdateCleanupFailure> cleanupFailures = new ArrayList<>();
+            for (StackResource resource : retried) {
+                UpdateCleanupFailure failure = deleteRemovedResource(stack, resource, region, true);
+                if (failure != null) {
+                    cleanupFailures.add(failure);
+                }
+            }
+            cleanupFailures.addAll(displacedFailures);
+            finishCommittedStackUpdate(stack, cleanupFailures);
+        } catch (RuntimeException e) {
+            updateCleanupCouldNotFinish(stack, e);
+        }
+    }
+
+    private void updateCleanupCouldNotFinish(Stack stack, Exception failure) {
+        LOG.errorv("Stack {0} update cleanup could not finish: {1}", stack.getStackName(), failure.getMessage());
+        stack.setStatus("UPDATE_COMPLETE_CLEANUP_IN_PROGRESS");
+        stack.setStatusReason(failure.getMessage());
+        stack.setLastUpdatedTime(now());
+        addEvent(stack, stack.getStackName(), stack.getStackId(),
+                STACK_TYPE, "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS", failure.getMessage());
+        persistStack(stack);
     }
 
     /**
@@ -4352,7 +4394,7 @@ public class CloudFormationService implements ResourceProvider {
                     resource.setStatusReason(reason);
                     addEvent(stack, resource.getLogicalId(), resource.getPhysicalId(),
                             resource.getResourceType(), "UPDATE_FAILED", reason);
-                } else if (rollbackNestedStackTags(resource, region, ownerAccount(stack))
+                } else if (rollbackNestedStack(resource, region, ownerAccount(stack))
                         || "true".equals(resource.getAttributes().remove(
                         CfnRollback.UPDATE_ROLLBACK_RESTORED_ATTR))
                         || dispatcher.rollbackUpdate(resource,
@@ -4394,90 +4436,38 @@ public class CloudFormationService implements ResourceProvider {
     }
 
     /**
-     * Restores the tags a nested stack carried before an in-flight update re-provisioned it, along
-     * with the inherited tags its descendants took from each changed level. The resource's saved
-     * record holds the child's deployment from before that call, so a template the update replaced
-     * in S3 cannot carry the restore unseen: a child whose template body or given parameters now
-     * differ from it is owed a deployment rollback this build does not implement, and reports false
-     * so the walker's own arms settle the stack in UPDATE_ROLLBACK_FAILED rather than claiming the
-     * prior deployment is live. A resource carrying no record was not touched by this update, and
-     * one whose child is gone cannot be compared; both fall through the same way.
+     * Rolls back a nested stack whose own update finished before the parent's failed, or continues a rollback
+     * the nested stack could not finish. False for any other resource, and for a nested stack whose update was
+     * lost with the process that ran it.
      */
-    private boolean rollbackNestedStackTags(StackResource resource, String region, String accountId) {
-        JsonNode saved = CfnRollback.updateSnapshot(
-                resource, CfnRollback.NESTED_STACK_UPDATE_SNAPSHOT_ATTR);
-        if (saved == null) {
+    private boolean rollbackNestedStack(StackResource resource, String region, String accountId) {
+        if (!STACK_TYPE.equals(resource.getResourceType()) || resource.getPhysicalId() == null) {
             return false;
         }
-        Stack childStack = resource.getPhysicalId() == null ? null
-                : resolveStack(resource.getPhysicalId(), region, accountId);
-        if (childStack == null) {
+        Stack child = resolveStack(resource.getPhysicalId(), region, accountId);
+        NestedUpdate update = nestedUpdates.remove(resource.getPhysicalId());
+        if (child == null) {
             return false;
         }
-        Map<String, String> priorTags;
-        try {
-            if (!savedChildDeploymentMatches(childStack, saved)) {
-                return false;
-            }
-            priorTags = objectMapper.convertValue(
-                    saved.path("tags"), new TypeReference<Map<String, String>>() {});
-        } catch (RuntimeException e) {
-            LOG.warnv("Could not read the saved nested stack deployment for {0}: {1}",
-                    resource.getLogicalId(), e.getMessage());
+        if (update != null) {
+            update.rollback().run();
+        } else if ("UPDATE_ROLLBACK_FAILED".equals(child.getStatus())) {
+            addEvent(child, child.getStackName(), child.getStackId(), STACK_TYPE, "UPDATE_ROLLBACK_IN_PROGRESS", null);
+            child.setStatus("UPDATE_ROLLBACK_IN_PROGRESS");
+            resumeUpdateRollback(child, List.of(), false, region);
+        } else {
             return false;
         }
-        if (priorTags == null || !restoreSavedDescendantTags(saved, region, accountId)) {
-            return false;
+        if (!"UPDATE_ROLLBACK_COMPLETE".equals(child.getStatus())) {
+            throw new IllegalStateException(nestedRollbackFailure(child));
         }
-        childStack.replaceTags(priorTags);
-        persistStack(childStack);
-        resource.getAttributes().remove(CfnRollback.NESTED_STACK_UPDATE_SNAPSHOT_ATTR);
+        resource.getAttributes().keySet().removeIf(name -> name.startsWith("Outputs."));
+        child.getOutputs().forEach((name, value) -> resource.getAttributes().put("Outputs." + name, value));
         return true;
     }
 
-    /**
-     * Whether the child still runs the deployment the record saved: its template body and the
-     * parameter values it was given match, so only its tags moved and restoring them is the whole
-     * rollback owed. A saved field that will not read as the map or string this comparison needs
-     * throws, which the caller settles as an unrestorable record.
-     */
-    private boolean savedChildDeploymentMatches(Stack childStack, JsonNode saved) {
-        if (!JsonNodes.asText(saved.path("templateBody"), "").equals(childStack.getTemplateBody())) {
-            return false;
-        }
-        Map<String, String> savedParameters = objectMapper.convertValue(
-                saved.path("parameters"), new TypeReference<Map<String, String>>() {});
-        return savedParameters.equals(childStack.parametersSnapshot());
-    }
-
-    /** Restores captured tags without inferring whether an equal value was explicit or inherited. */
-    private boolean restoreSavedDescendantTags(JsonNode saved, String region, String accountId) {
-        Map<String, Map<String, String>> priorTags;
-        Map<String, String> priorDeployments;
-        try {
-            priorTags = objectMapper.convertValue(saved.path("descendantTags"), new TypeReference<>() {});
-            priorDeployments = objectMapper.convertValue(saved.path("descendantDeployments"), new TypeReference<>() {});
-        } catch (RuntimeException e) {
-            LOG.warnv("Could not read saved descendant tags: {0}", e.getMessage());
-            return false;
-        }
-        if (priorTags == null || priorDeployments == null || priorTags.values().stream().anyMatch(Objects::isNull)) {
-            return false;
-        }
-        Map<Stack, Map<String, String>> restores = new LinkedHashMap<>();
-        for (Map.Entry<String, Map<String, String>> entry : priorTags.entrySet()) {
-            Stack descendant = resolveStack(entry.getKey(), region, accountId);
-            if (descendant == null || "DELETE_COMPLETE".equals(descendant.getStatus())
-                    || !nestedDeploymentFingerprint(descendant).equals(priorDeployments.get(entry.getKey()))) {
-                return false;
-            }
-            restores.put(descendant, entry.getValue());
-        }
-        restores.forEach((descendant, tags) -> {
-            descendant.replaceTags(tags);
-            persistStack(descendant);
-        });
-        return true;
+    private static String nestedRollbackFailure(Stack child) {
+        return "Nested stack " + child.getStackName() + " could not be rolled back: " + child.getStatusReason();
     }
 
     private void restoreOutputAndExportState(
@@ -5938,16 +5928,11 @@ public class CloudFormationService implements ResourceProvider {
         addEvent(childStack, childStack.getStackName(), childStack.getStackId(),
                 STACK_TYPE, childCreate ? "CREATE_IN_PROGRESS" : "UPDATE_IN_PROGRESS", null);
 
-        if (!childCreate) {
-            resource.getAttributes().put(CfnRollback.NESTED_STACK_UPDATE_SNAPSHOT_ATTR,
-                    savedChildDeployment(childStack, region, accountId).toString());
-        }
-
         // The child runs on this execution's thread, so a cancellation of the parent ends its waits too.
         waitConditionSignals.nestedStackStarted(childStack.getStackId(), parentStack.getStackId());
         try {
             executeTemplate(childStack, childTemplate, childTemplate, childParams, childTags,
-                    childCreate, region, accountId, null, List.of());
+                    childCreate, region, accountId, null, List.of(), !childCreate);
         } finally {
             waitConditionSignals.nestedStackEnded(childStack.getStackId());
         }
@@ -5964,6 +5949,8 @@ public class CloudFormationService implements ResourceProvider {
                 // This operation created the child, so rolling back or deleting the parent owes it
                 // a delete; a child an update only re-applied stays tracked by the prior resource.
                 resource.getAttributes().put(CfnRollback.ROLLBACK_OWNED_ATTR, "true");
+            } else if ("UPDATE_ROLLBACK_FAILED".equals(childStack.getStatus())) {
+                resource.getAttributes().put(CfnRollback.UPDATE_ROLLBACK_FAILURE_ATTR, nestedRollbackFailure(childStack));
             }
             String reason = childStack.getStatusReason();
             if (reason == null || reason.isBlank()) {
@@ -5998,49 +5985,6 @@ public class CloudFormationService implements ResourceProvider {
         resource.setStatus("CREATE_FAILED");
         resource.setStatusReason(failure.getMessage());
         return resource;
-    }
-
-    /**
-     * The child stack's own deployment before an update re-provisions it: the tags it ran with, its
-     * template body and the parameter values it was given. Descendant tags are captured separately;
-     * their templates, parameters and resources are not restored here.
-     */
-    private ObjectNode savedChildDeployment(Stack stack, String region, String accountId) {
-        ObjectNode saved = objectMapper.createObjectNode();
-        saved.put("templateBody", stack.getTemplateBody());
-        saved.set("parameters", objectMapper.valueToTree(stack.parametersSnapshot()));
-        saved.set("tags", objectMapper.valueToTree(stack.tagsSnapshot()));
-        Map<String, Map<String, String>> descendantTags = new LinkedHashMap<>();
-        Map<String, String> descendantDeployments = new LinkedHashMap<>();
-        collectDescendantTags(stack, descendantTags, descendantDeployments, region, accountId);
-        saved.set("descendantTags", objectMapper.valueToTree(descendantTags));
-        saved.set("descendantDeployments", objectMapper.valueToTree(descendantDeployments));
-        return saved;
-    }
-
-    /** Captures tags and comparison fingerprints, never descendant state to re-provision. */
-    private void collectDescendantTags(Stack stack, Map<String, Map<String, String>> tags,
-                                       Map<String, String> deployments,
-                                       String region, String accountId) {
-        for (StackResource resource : stack.resourcesSnapshot().values()) {
-            if (!STACK_TYPE.equals(resource.getResourceType())) {
-                continue;
-            }
-            Stack descendant = resource.getPhysicalId() == null ? null
-                    : resolveStack(resource.getPhysicalId(), region, accountId);
-            if (descendant != null && !tags.containsKey(descendant.getStackId())) {
-                tags.put(descendant.getStackId(), descendant.tagsSnapshot());
-                deployments.put(descendant.getStackId(), nestedDeploymentFingerprint(descendant));
-                collectDescendantTags(descendant, tags, deployments, region, accountId);
-            }
-        }
-    }
-
-    private String nestedDeploymentFingerprint(Stack stack) {
-        ObjectNode deployment = objectMapper.createObjectNode();
-        deployment.put("templateBody", stack.getTemplateBody());
-        deployment.set("parameters", objectMapper.valueToTree(new TreeMap<>(stack.parametersSnapshot())));
-        return Digests.sha256Hex(deployment.toString());
     }
 
     /** Prefixes the keys {@link #recordTemplateUses} keeps, one per resource a definition names. */

@@ -1328,11 +1328,12 @@ Every update requires a readable child template URL, including an output-only pa
 If the child template is missing, the child update fails and the parent rolls back while the
 existing child's deployment remains intact.
 
-When a later resource fails the parent update, a nested stack the update re-provisioned with the
-template and the parameter values it already ran gets its prior tags back, its descendants'
-inherited tags included. A nested stack the update re-deployed with a different template or
-different parameter values, including in a descendant, is not restored: the stack ends `UPDATE_ROLLBACK_FAILED` rather than
-claiming a nested deployment rollback Floci does not implement yet.
+When a later resource fails the parent update, a nested stack that already finished its own update is
+rolled back with the parent, and its own nested stacks with it: each gets its previous template, parameters, tags
+and outputs back and ends `UPDATE_ROLLBACK_COMPLETE`. Until the parent commits, a nested stack whose update is done
+waits in `UPDATE_COMPLETE_CLEANUP_IN_PROGRESS` and keeps every resource the update replaced or removed, so the
+rollback finds them unchanged. A nested stack that cannot roll back ends `UPDATE_ROLLBACK_FAILED` and so does its
+parent; `ContinueUpdateRollback` on the parent continues the nested stack's rollback too.
 
 ## Failed update rollbacks
 

@@ -208,12 +208,14 @@ Some tools construct SDK clients with explicit real-AWS endpoints (e.g. `https:/
 - `cloud.adc-e.uk` and `api.cloud-aws.adc-e.uk` (aws-iso-e)
 - `csp.hci.ic.gov` and `api.aws.hci.ic.gov` (aws-iso-f)
 
+It also answers Lambda function URL hosts in AWS form, `<url-id>.lambda-url.<region>.on.aws`, for every published commercial region. Only those names under `on.aws` are intercepted. GovCloud (US) and the China Regions have no function URLs.
+
 Some of these are live public names, not sandbox-only ones: with the flag on, `api.aws` and `amazonaws.eu` resolve to Floci too, so real endpoints under them are unreachable from spawned containers. All other queries keep the normal forward/fallback behavior.
 
 Combine it with `FLOCI_TLS_ENABLED=true` so hardcoded `https://` endpoints work end to end:
 
 - the TLS proxy already serves HTTPS on port 443, where those clients connect;
-- the generated self-signed certificate additionally covers each of those suffixes and `*.<region>.<suffix>` for every published region, plus the multi-label and S3 endpoint forms and each region's EKS OIDC issuer host `oidc.eks.<region>.<suffix>` (flipping the flag regenerates the certificate).
+- the generated self-signed certificate additionally covers each of those suffixes and `*.<region>.<suffix>` for every published region, plus the multi-label and S3 endpoint forms, each region's EKS OIDC issuer host `oidc.eks.<region>.<suffix>`, and `*.lambda-url.<region>.on.aws` for each commercial region (flipping the flag regenerates the certificate).
 
 With TLS, set `FLOCI_DNS_SPOOF_AWS_ENDPOINTS` as an environment variable (or `-Dfloci.dns.spoof-aws-endpoints=true`), because the certificate generator does not read `application.yml`; Floci logs a warning at startup if the flag is only set there.
 

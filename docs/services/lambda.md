@@ -585,6 +585,8 @@ used while hot-reload is disabled fails with Lambda's error as the resource stat
 
 Function URLs are also reachable directly on `/{proxy:.*}` under the Lambda URL controller, which routes the request into the normal `Invoke` path.
 
+Floci routes any host of the form `<url-id>.lambda-url.<region>.<anything>` to the function, the AWS form `https://<url-id>.lambda-url.<region>.on.aws` included. With [`FLOCI_DNS_SPOOF_AWS_ENDPOINTS`](../configuration/environment-variables.md#transparent-endpoints) on, a container Floci launches resolves that AWS form to Floci. With TLS on as well, Floci's certificate names it, so code that calls another function by its AWS-form URL over HTTPS reaches it unchanged. `FunctionUrl` keeps Floci's own form.
+
 The event's `requestContext.http.sourceIp` is the address of the connection the request arrived on, as Lambda's
 [request payload](https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html) defines it ("the source IP
 address of the immediate TCP connection making the request"). With [TLS](../configuration/tls.md) on, it is the client Floci's

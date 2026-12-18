@@ -78,6 +78,19 @@ class AwsEndpointSpoofingHandshakeTest {
         new TlsConfigSource();
 
         assertThrows(SSLHandshakeException.class, () -> handshake("oidc.eks.eu-west-1.amazonaws.com"));
+        assertThrows(SSLHandshakeException.class, () -> handshake("abc123.lambda-url.us-east-1.on.aws"));
+    }
+
+    /** The AWS form of a function URL host, {@code https://<url-id>.lambda-url.<region>.on.aws}. */
+    @Test
+    void aFunctionUrlHostInAwsFormPassesHostnameVerification() throws Exception {
+        System.setProperty("floci.dns.spoof-aws-endpoints", "true");
+        new TlsConfigSource();
+
+        for (String host : List.of("abc123.lambda-url.us-east-1.on.aws", "abc123.lambda-url.eu-west-1.on.aws")) {
+            assertDoesNotThrow(() -> handshake(host), host);
+        }
+        assertThrows(SSLHandshakeException.class, () -> handshake("a.b.lambda-url.us-east-1.on.aws"));
     }
 
     /**

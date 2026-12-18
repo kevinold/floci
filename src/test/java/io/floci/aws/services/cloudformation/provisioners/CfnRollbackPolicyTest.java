@@ -18,7 +18,8 @@ class CfnRollbackPolicyTest {
         assertTrue(CfnRollbackPolicy.replays("AWS::SSO::Instance"));
         assertFalse(CfnRollbackPolicy.replays("AWS::ApiGateway::Account"));
         assertFalse(CfnRollbackPolicy.replays("AWS::SQS::QueuePolicy"));
-        assertFalse(CfnRollbackPolicy.replays("AWS::Lambda::Function"));
+        assertTrue(CfnRollbackPolicy.replays("AWS::Lambda::Function"));
+        assertFalse(CfnRollbackPolicy.replays("AWS::Lambda::EventSourceMapping"));
         assertFalse(CfnRollbackPolicy.replays("Custom::Anything"));
     }
 

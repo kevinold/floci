@@ -140,11 +140,11 @@ public class CfnResourceDispatcher {
                 delegatedRoleBoundaryArn, priorEngine, true);
     }
 
-    public StackResource provisionPreviousProperties(StackResource previous, JsonNode properties, CloudFormationTemplateEngine engine,
+    public StackResource provisionPreviousProperties(StackResource updated, JsonNode properties, CloudFormationTemplateEngine engine,
             String region, String accountId, String stackName, Consumer<StackEvent> progress, JsonNode priorProperties,
             PropertyChanges changes, String delegatedRoleBoundaryArn, CloudFormationTemplateEngine priorEngine) {
-        return provision(previous.getLogicalId(), previous.getResourceType(), properties, engine, region, accountId,
-                stackName, previous.getPhysicalId(), previous.getAttributes(), progress, priorProperties, changes,
+        return provision(updated.getLogicalId(), updated.getResourceType(), properties, engine, region, accountId,
+                stackName, updated.getPhysicalId(), updated.getAttributes(), progress, priorProperties, changes,
                 delegatedRoleBoundaryArn, priorEngine, false);
     }
 

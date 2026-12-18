@@ -30,7 +30,7 @@ AWS::AppSync::ApiKey	own
 AWS::AppSync::DataSource	own
 AWS::AppSync::FunctionConfiguration	own
 AWS::AppSync::GraphQLApi	own
-AWS::AppSync::GraphQLSchema	unchecked:replaying the previous properties is not checked yet
+AWS::AppSync::GraphQLSchema	replay
 AWS::AppSync::Resolver	own
 AWS::ApplicationAutoScaling::ScalableTarget	none:the update cannot clear every property
 AWS::ApplicationAutoScaling::ScalingPolicy	unchecked:replaying the previous properties is not checked yet
@@ -154,7 +154,7 @@ AWS::GuardDuty::MalwareProtectionPlan	own
 AWS::IAM::AccessKey	none:the update keeps a property the template drops
 AWS::IAM::InstanceProfile	unchecked:replaying the previous properties is not checked yet
 AWS::IAM::ManagedPolicy	unchecked:replaying the previous properties is not checked yet
-AWS::IAM::Policy	unchecked:replaying the previous properties is not checked yet
+AWS::IAM::Policy	replay
 AWS::IAM::Role	own
 AWS::IAM::User	unchecked:replaying the previous properties is not checked yet
 AWS::IoT::Authorizer	own
@@ -170,11 +170,11 @@ AWS::Lambda::Alias	unchecked:replaying the previous properties is not checked ye
 AWS::Lambda::CodeSigningConfig	own
 AWS::Lambda::EventInvokeConfig	own
 AWS::Lambda::EventSourceMapping	none:the update cannot clear every property
-AWS::Lambda::Function	unchecked:replaying the previous properties is not checked yet
+AWS::Lambda::Function	replay
 AWS::Lambda::LayerVersion	none:no property is updated in place
 AWS::Lambda::MicrovmImage	unchecked:replaying the previous properties is not checked yet
 AWS::Lambda::NetworkConnector	own
-AWS::Lambda::Permission	unchecked:replaying the previous properties is not checked yet
+AWS::Lambda::Permission	replay
 AWS::Lambda::Url	none:the update cannot clear every property
 AWS::Lambda::Version	none:an update changes nothing
 AWS::Lambda::WebFunction	own

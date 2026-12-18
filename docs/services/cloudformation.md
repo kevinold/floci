@@ -1030,8 +1030,8 @@ When a later resource fails the update, the rollback puts each AppSync API, data
 place back to the members it had, including the ones the update cleared. An API that had no
 `AdditionalAuthenticationProviders` gets an empty list back, and an API key's `Expires` is sent again
 only when the update changed it, so one now less than a day away fails the rollback and the key stays as the update left it. A `GraphQLSchema`
-and a replaced AppSync resource (a changed `ApiId`, name, `TypeName` or `FieldName`) are not rolled back
-and end the stack in `UPDATE_ROLLBACK_FAILED`.
+gets its previous definition back. A replaced AppSync resource (a changed `ApiId`, name, `TypeName` or
+`FieldName`) is not rolled back and ends the stack in `UPDATE_ROLLBACK_FAILED`.
 
 ## Template URLs
 
@@ -1366,6 +1366,9 @@ restores it, for the changes that rollback covers. `none:<reason>`: the previous
 it, for that reason. `unchecked:<reason>`: not decided yet, so they are not provisioned again. A resource that
 nothing restores is left `UPDATE_FAILED`. A nested stack is not in the table. A new type needs a row, and
 `CfnSchemaCoverageTest` fails without it.
+
+A Lambda function gets its previous code, configuration, tags and concurrency back. Its code is read again
+from the S3 object the previous template names, so the rollback fails if that object is gone.
 
 An `AWS::Route53::RecordSetGroup` whose zone-change rollback cannot delete the records it wrote into
 the new zone first points back at its old records, so the group already matches the template the

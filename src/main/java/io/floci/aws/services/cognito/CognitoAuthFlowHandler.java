@@ -2368,16 +2368,18 @@ final class CognitoAuthFlowHandler {
      * IAM roles of those groups, and the preferred role Cognito would put in the token.
      */
     private Map<String, Object> buildGroupConfiguration(UserPool pool, CognitoUser user) {
-        List<String> names = user.getGroupNames() == null ? List.of() : new ArrayList<>(user.getGroupNames());
-        // One read of the pool's groups; a membership whose group is gone carries no role.
-        List<CognitoGroup> groups = names.isEmpty() ? List.of() : service.listGroups(pool.getId()).stream()
-                .filter(group -> names.contains(group.getGroupName())).toList();
+        List<CognitoGroup> groups = service.groupsOf(pool, user);
         Map<String, Object> cfg = new HashMap<>();
-        cfg.put("groupsToOverride", names);
-        cfg.put("iamRolesToOverride", groups.stream().map(CognitoGroup::getRoleArn)
-                .filter(role -> role != null && !role.isBlank()).distinct().toList());
+        cfg.put("groupsToOverride", new ArrayList<>(user.getGroupNames()));
+        cfg.put("iamRolesToOverride", roleArns(groups));
         cfg.put("preferredRole", preferredRole(groups));
         return cfg;
+    }
+
+    /** The IAM roles of the groups, each once; a group without a role adds none. */
+    static List<String> roleArns(List<CognitoGroup> groups) {
+        return groups.stream().map(CognitoGroup::getRoleArn)
+                .filter(role -> role != null && !role.isBlank()).distinct().toList();
     }
 
     /**

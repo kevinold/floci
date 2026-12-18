@@ -350,6 +350,11 @@ floci:
       - 8.8.8.8
       - 8.8.4.4
 
+    # Forward no name to an upstream resolver: answer the names Floci holds and answer REFUSED
+    # for every other one, so no lookup leaves Floci. Resolver forwarding rules still apply.
+    # Pair with container-fallback-enabled: false.
+    refuse-unknown-names: false                   # FLOCI_DNS_REFUSE_UNKNOWN_NAMES
+
     # Transparent endpoint injection: answer A queries for every AWS partition's DNS and
     # dual-stack suffix (and every subdomain) with Floci's container IP inside spawned
     # containers, so SDK clients constructed with explicit real-AWS endpoints, which override

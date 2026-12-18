@@ -255,6 +255,18 @@ public interface EmulatorConfig {
         List<String> containerFallbackServers();
 
         /**
+         * When {@code true}, the embedded DNS server forwards no name to an upstream resolver: it answers the names
+         * it holds (Floci's own suffixes, AWS endpoints when {@link #spoofAwsEndpoints()} is on, Cloud Map and
+         * Route 53 private zones) and answers REFUSED for every other name, as the {@link #hostPort()} listener
+         * does. A Route 53 Resolver forwarding rule still sends its names to the resolvers it names. For locked-down
+         * networks where no lookup should leave Floci; combine with {@code container-fallback-enabled=false}, or a
+         * container's resolver tries the fallback resolvers itself after the refusal.
+         * Env: {@code FLOCI_DNS_REFUSE_UNKNOWN_NAMES}
+         */
+        @WithDefault("false")
+        boolean refuseUnknownNames();
+
+        /**
          * When {@code true}, the embedded DNS server also answers A queries for every AWS
          * partition's DNS and dual-stack suffix (amazonaws.com, api.aws, amazonaws.com.cn,
          * api.amazonwebservices.com.cn, amazonaws.eu, api.amazonwebservices.eu, c2s.ic.gov,

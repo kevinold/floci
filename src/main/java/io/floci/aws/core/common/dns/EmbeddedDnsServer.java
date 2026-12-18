@@ -66,7 +66,8 @@ import java.util.regex.Pattern;
  * All other queries are forwarded to the upstream resolvers read from /etc/resolv.conf
  * (Docker's embedded DNS at 127.0.0.11), falling back to the configured public resolvers
  * (floci.dns.container-fallback-servers) so public hostnames still resolve when the
- * resolv.conf resolver does not answer.
+ * resolv.conf resolver does not answer. With floci.dns.refuse-unknown-names on, they are refused
+ * instead, as on the host listener below, and no lookup leaves Floci.
  *
  * Inside Docker it listens on Floci's own container address. When Floci runs natively it listens on
  * the {@code docker0} bridge address, port 53, for the containers it launches (when the process may
@@ -114,6 +115,8 @@ public class EmbeddedDnsServer {
     private volatile String serverIp;
     private final SequencedSet<String> suffixes = new LinkedHashSet<>();
     private volatile List<String> upstreamDnsServers = List.of();
+    private volatile int upstreamPort = DNS_PORT;
+    private volatile boolean forwardsUnknownNames = true;
     private volatile WorkerExecutor forwardPool;
     // Held as the Iterable a CDI Instance already is, so iterating resolves the beans lazily on
     // the packet path rather than at startup, where a source's storage must not be touched yet.
@@ -202,10 +205,21 @@ public class EmbeddedDnsServer {
         return suffixes;
     }
 
-    private void prepare(EmulatorConfig config) {
+    void prepare(EmulatorConfig config) {
+        forwardsUnknownNames = !config.dns().refuseUnknownNames();
+        if (!forwardsUnknownNames) {
+            LOG.info("Embedded DNS server refuses every name it does not hold instead of forwarding it "
+                    + "(floci.dns.refuse-unknown-names)");
+        }
         upstreamDnsServers = composeUpstreams(readResolvConfNameservers(), config.dns().containerFallbackServers());
 
         suffixes.addAll(emulatorSuffixes(config, suffixSources));
+    }
+
+    /** The upstream resolvers and their port, in place of those {@link #prepare} found; for tests. */
+    void forwardTo(List<String> upstreams, int port) {
+        upstreamDnsServers = List.copyOf(upstreams);
+        upstreamPort = port;
     }
 
     private void listenForContainers(Vertx vertx, String address, boolean onDockerBridge) {
@@ -260,9 +274,12 @@ public class EmbeddedDnsServer {
         return Optional.ofNullable(serverIp);
     }
 
-    /** Starts the listener the containers Floci launches are given as their resolver. */
+    /**
+     * Starts the listener the containers Floci launches are given as their resolver. It forwards the names Floci
+     * does not hold unless {@code floci.dns.refuse-unknown-names} is on.
+     */
     Future<DatagramSocket> listen(Vertx vertx, String address, int port) {
-        return bind(vertx, address, port, true).map(bound -> {
+        return bind(vertx, address, port, forwardsUnknownNames).map(bound -> {
             serverIp = address;
             return bound;
         });
@@ -784,7 +801,8 @@ public class EmbeddedDnsServer {
         if (upstreams.isEmpty()) {
             return;
         }
-        submitForward(forwardPool(vertx), () -> forwardToUpstreams(query, upstreams, DNS_PORT))
+        int port = upstreamPort;
+        submitForward(forwardPool(vertx), () -> forwardToUpstreams(query, upstreams, port))
                 .onSuccess(response ->
                         socket.send(Buffer.buffer(response), senderPort, senderHost))
                 .onFailure(e ->

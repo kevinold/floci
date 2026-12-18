@@ -42,6 +42,7 @@ public class IdentityPool {
     private Map<String, PrincipalTagAttributeMap> principalTagAttributeMaps = new LinkedHashMap<>();
     private Map<String, String> developerIdentities = new LinkedHashMap<>();
     private Set<String> unauthenticatedIdentities = new LinkedHashSet<>();
+    private Map<String, String> mergedIdentities = new LinkedHashMap<>();
     private String signingKeyId;
     private String signingPublicKey;
     private String signingPrivateKey;
@@ -189,6 +190,15 @@ public class IdentityPool {
 
     public void setUnauthenticatedIdentities(Set<String> unauthenticatedIdentities) {
         this.unauthenticatedIdentities = unauthenticatedIdentities;
+    }
+
+    /** The id of each identity a merge disabled, with the id of the identity it was merged into. */
+    public Map<String, String> getMergedIdentities() {
+        return mergedIdentities;
+    }
+
+    public void setMergedIdentities(Map<String, String> mergedIdentities) {
+        this.mergedIdentities = mergedIdentities;
     }
 
     public String getSigningKeyId() {

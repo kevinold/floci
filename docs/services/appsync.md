@@ -623,7 +623,11 @@ differences:
   matching WebSocket URL ending in `/graphql/realtime`. `GraphQLDns` and `RealtimeDns` are the
   host of `base-url`. AWS returns `https://<id>.appsync-api.<region>.amazonaws.com/graphql` and
   `wss://<id>.appsync-realtime-api.<region>.amazonaws.com/graphql`, where `<id>` is not the API id.
-  Floci does not serve the realtime endpoint.
+  Floci does not serve the realtime endpoint. As the URLs use the host of `base-url`, a function
+  that calls `GraphQLUrl` from its container cannot reach the default `localhost`. Set
+  `FLOCI_HOSTNAME=localhost.floci.io` before deploying: the name resolves to Floci inside the
+  containers Floci launches and to `127.0.0.1` on the host, so the same URL works from a function
+  and from a browser (see [Environment Variables](../configuration/environment-variables.md)).
 - `Fn::GetAtt` on a `GraphQLSchema`'s `Id` resolves to the same value as `Ref`. AWS refuses the
   template with `Resource type AWS::AppSync::GraphQLSchema does not support attribute {Id}`.
 - Generated ids differ in format: a function id is 7 characters on Floci and 26 on AWS.

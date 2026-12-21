@@ -3450,9 +3450,15 @@ public class CloudFormationService implements ResourceProvider {
                                 // The rollback walker must know this resource is already restored;
                                 // otherwise an earlier UPDATE_COMPLETE status looks like an
                                 // unhandled mutation and incorrectly becomes ROLLBACK_FAILED.
-                                previousResource.getAttributes().put(
-                                        CfnRollback.UPDATE_ROLLBACK_RESTORED_ATTR,
-                                        "true");
+                                // Unless the provisioner says its failed in-place update may have
+                                // applied part of it; a replay type is then replayed by the walker.
+                                boolean owesReplay = "true".equals(resource.getAttributes().get(
+                                                CfnRollback.UPDATE_ROLLBACK_REPLAY_ATTR))
+                                        && dispatcher.rollsBackByPreviousProperties(previousResource)
+                                        && Objects.equals(previousResource.getPhysicalId(), resource.getPhysicalId());
+                                previousResource.getAttributes().put(owesReplay
+                                        ? CfnRollback.UPDATE_ROLLBACK_REPLAY_ATTR
+                                        : CfnRollback.UPDATE_ROLLBACK_RESTORED_ATTR, "true");
                             } else {
                                 // Restoration was attempted eagerly by the provisioner but did not
                                 // complete. Carry that failure onto the committed resource so the
@@ -4251,13 +4257,14 @@ public class CloudFormationService implements ResourceProvider {
      * AWS forbids intrinsic functions in Mappings (CloudFormation User Guide, Mappings syntax). Floci resolves
      * them, so replaying a {@code Fn::FindInMap} against a mapping with an external lookup could read a new value.
      */
-    private boolean canRestorePreviousProperties(StackResource previous, StackResource resource, RollbackDeployment deployment) {
+    private boolean canRestorePreviousProperties(StackResource previous, StackResource resource,
+                                                 RollbackDeployment deployment, boolean failedUpdate) {
         if (deployment == null) {
             return false;
         }
         JsonNode previousProperties = deployment.previous().resources().path(resource.getLogicalId()).path("Properties");
         boolean retryingFailedResource = deployment.retry() && "UPDATE_FAILED".equals(resource.getStatus());
-        if (!("UPDATE_COMPLETE".equals(resource.getStatus()) || retryingFailedResource)
+        if (!("UPDATE_COMPLETE".equals(resource.getStatus()) || retryingFailedResource || failedUpdate)
                 || !resource.getResourceType().equals(previous.getResourceType()) || !dispatcher.rollsBackByPreviousProperties(previous)
                 || !ProvisionContext.isUpdate(previous.getPhysicalId()) || !previous.getPhysicalId().equals(resource.getPhysicalId())
                 || containsExternalLookup(previousProperties)
@@ -4306,8 +4313,8 @@ public class CloudFormationService implements ResourceProvider {
     }
 
     private boolean restoreByPreviousProperties(Stack stack, StackResource resource, StackResource previous,
-                                                RollbackDeployment deployment, String region) {
-        if (!canRestorePreviousProperties(previous, resource, deployment)) {
+                                                RollbackDeployment deployment, String region, boolean failedUpdate) {
+        if (!canRestorePreviousProperties(previous, resource, deployment, failedUpdate)) {
             return false;
         }
         String id = resource.getLogicalId();
@@ -4372,6 +4379,8 @@ public class CloudFormationService implements ResourceProvider {
             try {
                 StackResource previous = previousResources.get(resource.getLogicalId());
                 boolean restoredByPreviousProperties = false;
+                boolean failedUpdateOwesReplay = "true".equals(resource.getAttributes().remove(
+                        CfnRollback.UPDATE_ROLLBACK_REPLAY_ATTR));
                 if (previous == null) {
                     boolean rollbackOwned = "true".equals(resource.getAttributes().get(
                             CfnRollback.ROLLBACK_OWNED_ATTR));
@@ -4400,7 +4409,11 @@ public class CloudFormationService implements ResourceProvider {
                         || dispatcher.rollbackUpdate(resource,
                                 event -> addEvent(stack, resource.getLogicalId(), event.getPhysicalResourceId(),
                                         resource.getResourceType(), event.getResourceStatus(), event.getResourceStatusReason()))
-                        || (restoredByPreviousProperties = restoreByPreviousProperties(stack, resource, previous, deployment, region))) {
+                        || (restoredByPreviousProperties = restoreByPreviousProperties(
+                                stack, resource, previous, deployment, region, failedUpdateOwesReplay))
+                        // ponytail: a failed update that cannot be replayed (no previous deployment, an external
+                        // lookup) keeps the earlier claim that it changed nothing; failing the rollback is the upgrade.
+                        || failedUpdateOwesReplay) {
                     boolean recoveredPendingUpdate = dispatcher.requiresUpdateRecovery(previous);
                     resource.setStatus(recoveredPendingUpdate || restoredByPreviousProperties ? "UPDATE_COMPLETE" : previous.getStatus());
                     resource.setStatusReason(recoveredPendingUpdate ? null : previous.getStatusReason());

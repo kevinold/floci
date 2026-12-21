@@ -138,15 +138,21 @@ public class LambdaCfnProvisioner implements CfnResourceProvisioner {
             if (replacement && r.getPhysicalId() != null) {
                 deleteReplacedLambda(region, r.getPhysicalId());
             }
+            applyLambdaFunctionSettings(ctx, func, desired);
         } else {
-            func = updateLambdaFunction(region, existing, desired, r);
-            reconcileTags(func.getFunctionArn(), r.getAttributes().get(LAMBDA_TEMPLATE_TAG_KEYS_ATTR),
-                    desired.tags());
+            try {
+                func = updateLambdaFunction(region, existing, desired, r);
+                reconcileTags(func.getFunctionArn(), r.getAttributes().get(LAMBDA_TEMPLATE_TAG_KEYS_ATTR),
+                        desired.tags());
+                applyLambdaFunctionSettings(ctx, func, desired);
+            } catch (RuntimeException e) {
+                // ponytail: any failure here, as the calls before it may have applied (the configuration
+                // before the code). The replay compares with the live function, so one that changed
+                // nothing repeats only idempotent calls; track each call if that ever matters.
+                r.getAttributes().put(CfnRollback.UPDATE_ROLLBACK_REPLAY_ATTR, "true");
+                throw e;
+            }
         }
-
-        applyLambdaReservedConcurrency(region, func, desired);
-        applyLambdaCodeSigningConfig(ctx, func, desired);
-        applyLambdaRecursionConfig(ctx, func, desired.recursiveLoop());
 
         r.setPhysicalId(desired.functionName());
         r.getAttributes().put("Arn", func.getFunctionArn());
@@ -425,6 +431,12 @@ public class LambdaCfnProvisioner implements CfnResourceProvisioner {
         }
         String existingPackageType = existing.getPackageType() != null ? existing.getPackageType() : "Zip";
         return !Objects.equals(existingPackageType, desired.packageType()) || desired.durableReplacement();
+    }
+
+    private void applyLambdaFunctionSettings(ProvisionContext ctx, LambdaFunction func, LambdaDesiredState desired) {
+        applyLambdaReservedConcurrency(ctx.region(), func, desired);
+        applyLambdaCodeSigningConfig(ctx, func, desired);
+        applyLambdaRecursionConfig(ctx, func, desired.recursiveLoop());
     }
 
     private LambdaFunction updateLambdaFunction(String region,

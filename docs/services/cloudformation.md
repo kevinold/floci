@@ -1369,7 +1369,13 @@ nothing restores is left `UPDATE_FAILED`. A nested stack is not in the table. A 
 `CfnSchemaCoverageTest` fails without it.
 
 A Lambda function gets its previous code, configuration, tags and concurrency back. Its code is read again
-from the S3 object the previous template names, so the rollback fails if that object is gone.
+from the S3 object the previous template names, so the rollback fails if that object is gone. This
+includes a function whose own update failed part-way, for example on its code after its configuration
+changed: the rollback provisions the previous properties again, and the stack ends in
+`UPDATE_ROLLBACK_FAILED` when that fails. When those properties read `Fn::ImportValue`,
+`Fn::GetStackOutput` or a dynamic reference, or the previous deployment cannot be rebuilt, the function
+is not provisioned again and is reported restored, as before this replay; whatever the failed update
+applied stays.
 
 An `AWS::Route53::RecordSetGroup` whose zone-change rollback cannot delete the records it wrote into
 the new zone first points back at its old records, so the group already matches the template the

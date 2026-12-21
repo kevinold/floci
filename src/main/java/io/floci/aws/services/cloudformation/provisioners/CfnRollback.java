@@ -52,6 +52,15 @@ public final class CfnRollback {
     public static final String UPDATE_ROLLBACK_FAILURE_ATTR = "__FlociUpdateRollbackFailure";
 
     /**
+     * Marks a resource whose in-place update failed after it may have applied some of its calls (a
+     * function's configuration before its code). Set by the provisioner on the failed attempt; for a
+     * type whose rollback replays its previous properties, {@code CloudFormationService} carries it
+     * onto the previous record it puts back, and the rollback walker replays that resource instead of
+     * trusting that the failed update changed nothing.
+     */
+    public static final String UPDATE_ROLLBACK_REPLAY_ATTR = "__FlociUpdateRollbackReplay";
+
+    /**
      * Holds the child stack deployment a nested-stack resource carried before the update in flight
      * re-provisioned it: the tags it ran with, its template body and the parameter values it was
      * given. Descendant tags are captured too, without their deployment state. Written by
